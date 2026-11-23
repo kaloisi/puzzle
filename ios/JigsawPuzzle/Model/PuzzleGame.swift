@@ -19,6 +19,8 @@ final class PuzzleGame {
     static let handleHitRadius: CGFloat = 30
     /// Distance of the rotation handle's center above the sprite's top edge, in board points.
     static let handleOffset: CGFloat = 36
+    /// How often an in-progress board is saved while it's open, in seconds.
+    static let autosaveInterval: TimeInterval = 60
 
     let config: GameConfig
 
@@ -284,6 +286,17 @@ final class PuzzleGame {
 
     // MARK: - One-finger drag (select / move / rotate handle / pan)
 
+    /// A new touch sequence started on the board. The drag begins on the first
+    /// touch, so any drag, pinch or twist still in progress is left over from a
+    /// gesture whose end was never delivered (SwiftUI can coalesce a gesture state
+    /// reset with the next gesture's start). Finish those now; otherwise a stale
+    /// pinch or twist makes `beginDrag` ignore every drag until the board reopens.
+    func dragBegan() {
+        if dragMode != nil { dragEnded() }
+        if pinchStart != nil { magnifyEnded() }
+        if twistStart != nil { twistEnded() }
+    }
+
     func dragChanged(start: CGPoint, location: CGPoint) {
         guard state != nil else { return }
         if dragMode == nil { beginDrag(at: start) }
@@ -383,6 +396,16 @@ final class PuzzleGame {
     }
 
     // MARK: - Two-finger gestures
+
+    /// A new pinch started; drop the start of any pinch whose end was missed.
+    func magnifyBegan() {
+        pinchStart = nil
+    }
+
+    /// A new twist started; finish any twist whose end was missed.
+    func twistBegan() {
+        if twistStart != nil { twistEnded() }
+    }
 
     func magnifyChanged(magnification: CGFloat, anchor: CGPoint) {
         guard phase == .ready else { return }
