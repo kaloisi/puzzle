@@ -29,11 +29,4 @@ struct GameConfig: Identifiable, Equatable {
     let difficulty: Difficulty
 
     var pieceCount: Int { difficulty.pieceCount }
-
-    /// The same image at a size suited to the start screen carousel.
-    static func thumbnailURL(for url: URL) -> URL {
-        guard var components = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return url }
-        components.queryItems = [URLQueryItem(name: "width", value: "480")]
-        return components.url ?? url
-    }
 }

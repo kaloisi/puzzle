@@ -29,5 +29,6 @@ struct RootView: View {
         }
         .animation(.easeInOut(duration: 0.25), value: config?.id)
         .preferredColorScheme(.dark)
+        .task { await ImageLibrary.shared.refresh() }
     }
 }

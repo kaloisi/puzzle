@@ -4,10 +4,10 @@ struct StartScreenView: View {
     var onStart: (GameConfig) -> Void
 
     @State private var difficulty: Difficulty = .normal
-    @State private var images: [URL]?
     @State private var selectedImage: URL?
-    @State private var loadFailed = false
     @State private var progress: [String: PuzzleProgress] = [:]
+
+    private var library: ImageLibrary { .shared }
 
     var body: some View {
         ZStack {
@@ -72,23 +72,14 @@ struct StartScreenView: View {
         .padding(24)
         .task {
             progress = PuzzleSaveStore.allProgress()
-            await loadImages()
+            selectFirstImageIfNeeded()
         }
+        .onChange(of: library.availableImages) { selectFirstImageIfNeeded() }
     }
 
     @ViewBuilder
     private var carousel: some View {
-        if loadFailed {
-            VStack(spacing: 8) {
-                Text("Couldn't load images.")
-                    .foregroundStyle(.white.opacity(0.6))
-                Button("Try again") {
-                    loadFailed = false
-                    Task { await loadImages() }
-                }
-                .tint(.puzzleAccent)
-            }
-        } else if let images {
+        if let images = library.availableImages, !images.isEmpty {
             ScrollViewReader { proxy in
                 ScrollView(.horizontal, showsIndicators: false) {
                     LazyHStack(spacing: 8) {
@@ -107,6 +98,15 @@ struct StartScreenView: View {
                     withAnimation { proxy.scrollTo(selectedImage, anchor: .center) }
                 }
             }
+        } else if library.isOffline {
+            VStack(spacing: 8) {
+                Text("Couldn't load images.")
+                    .foregroundStyle(.white.opacity(0.6))
+                Button("Try again") {
+                    Task { await library.refresh() }
+                }
+                .tint(.puzzleAccent)
+            }
         } else {
             ProgressView().tint(.white)
         }
@@ -117,11 +117,7 @@ struct StartScreenView: View {
         return Button {
             selectedImage = url
         } label: {
-            AsyncImage(url: GameConfig.thumbnailURL(for: url)) { image in
-                image.resizable().scaledToFill()
-            } placeholder: {
-                Color.black.opacity(0.3)
-            }
+            CachedThumbnail(url: url, isCached: library.cached.contains(url))
             .frame(width: 200, height: 150)
             .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
             .overlay(alignment: .bottomLeading) {
@@ -174,19 +170,11 @@ struct StartScreenView: View {
             .background(Color.black.opacity(0.7), in: Capsule())
     }
 
-    private struct ImageRow: Decodable {
-        let url: URL
-    }
-
-    private func loadImages() async {
-        guard images == nil else { return }
-        do {
-            let (data, _) = try await URLSession.shared.data(from: GameConfig.imagesListURL)
-            let rows = try JSONDecoder().decode([ImageRow].self, from: data)
-            images = rows.map(\.url)
-            selectedImage = sortedByProgress(images ?? []).first
-        } catch {
-            loadFailed = true
+    /// Select the first painting once the list is known, or again if the selected one went away.
+    private func selectFirstImageIfNeeded() {
+        guard let images = library.availableImages else { return }
+        if selectedImage.map(images.contains) != true {
+            selectedImage = sortedByProgress(images).first
         }
     }
 
@@ -225,6 +213,29 @@ struct StartScreenView: View {
             .font(.system(size: 12))
             .tracking(1)
             .foregroundStyle(.white.opacity(0.6))
+    }
+}
+
+/// A painting's thumbnail from the local image store, with a spinner while it downloads.
+private struct CachedThumbnail: View {
+    let url: URL
+    let isCached: Bool
+
+    @State private var image: UIImage?
+
+    var body: some View {
+        ZStack {
+            if let image {
+                Image(uiImage: image).resizable().scaledToFill()
+            } else {
+                Color.black.opacity(0.3)
+                if !isCached { ProgressView().tint(.white) }
+            }
+        }
+        .task(id: isCached) {
+            guard isCached, image == nil else { return }
+            image = await ImageCache.thumbnail(for: url)
+        }
     }
 }
 

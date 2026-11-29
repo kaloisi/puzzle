@@ -86,10 +86,7 @@ final class PuzzleGame {
 
         loadTask = Task { [weak self] in
             do {
-                let (data, response) = try await URLSession.shared.data(from: url)
-                if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
-                    throw URLError(.badServerResponse)
-                }
+                let data = try await ImageLibrary.shared.imageData(for: url)
                 guard let image = UIImage(data: data), image.size.width > 0, image.size.height > 0 else {
                     throw URLError(.cannotDecodeContentData)
                 }
