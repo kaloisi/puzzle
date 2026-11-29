@@ -166,11 +166,12 @@ struct PuzzleState: @unchecked Sendable {
     // MARK: - Movement
 
     mutating func move(_ id: String, by delta: CGPoint) {
-        guard let i = entities.firstIndex(where: { $0.id == id }) else { return }
+        guard delta.isFinite, let i = entities.firstIndex(where: { $0.id == id }) else { return }
         entities[i].position = entities[i].position + delta
     }
 
     mutating func moveSelected(by delta: CGPoint) {
+        guard delta.isFinite else { return }
         let ids = Set(selectedIDs)
         for i in entities.indices where ids.contains(entities[i].id) {
             entities[i].position = entities[i].position + delta
@@ -178,7 +179,7 @@ struct PuzzleState: @unchecked Sendable {
     }
 
     mutating func setRotation(_ id: String, degrees: Double) {
-        guard let i = entities.firstIndex(where: { $0.id == id }) else { return }
+        guard degrees.isFinite, let i = entities.firstIndex(where: { $0.id == id }) else { return }
         entities[i].rotation = normalizedDegrees(degrees)
     }
 
@@ -189,6 +190,20 @@ struct PuzzleState: @unchecked Sendable {
         if abs(e.rotation - nearest) <= 10 {
             setRotation(id, degrees: nearest)
         }
+    }
+
+    /// Put any entity with a NaN or infinite position or rotation back at `fallback`,
+    /// unrotated. Such a value can't be saved and makes the entity impossible to grab.
+    /// Returns the number of entities repaired.
+    mutating func repairNonFiniteValues(fallback: CGPoint) -> Int {
+        var repaired = 0
+        for i in entities.indices
+        where !entities[i].position.isFinite || !entities[i].rotation.isFinite {
+            if !entities[i].position.isFinite { entities[i].position = fallback }
+            if !entities[i].rotation.isFinite { entities[i].rotation = 0 }
+            repaired += 1
+        }
+        return repaired
     }
 
     // MARK: - Snapping

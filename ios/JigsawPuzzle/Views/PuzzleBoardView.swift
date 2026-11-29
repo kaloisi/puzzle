@@ -75,6 +75,7 @@ struct PuzzleBoardView: View {
                 Color.clear
                     .contentShape(Rectangle())
                     .gesture(boardGesture)
+                    .id(game.gestureSurfaceID)
             }
             .onAppear { game.start(boardSize: geo.size, displayScale: displayScale) }
             .onChange(of: geo.size) { _, size in

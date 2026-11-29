@@ -35,6 +35,8 @@ final class PuzzleGame {
     private(set) var elapsed = 0
     var showOriginal = false
     var multiSelectMode = false
+    /// Changed to rebuild the board's gesture surface, which resets SwiftUI's gesture recognizers.
+    private(set) var gestureSurfaceID = 0
 
     // MARK: Non-observed working state
 
@@ -55,6 +57,8 @@ final class PuzzleGame {
     @ObservationIgnored private var twistStart: (id: String?, rotation: Double)?
     /// Whether this board is worth saving: it was resumed, or the player has moved a piece.
     @ObservationIgnored private var hasProgress = false
+    /// Kinds of bad gesture value already logged, so a broken gesture doesn't flood the log.
+    @ObservationIgnored private var reportedRejections: Set<String> = []
 
     init(config: GameConfig) {
         self.config = config
@@ -178,11 +182,15 @@ final class PuzzleGame {
     }
 
     /// Render sprites for newly merged groups and drop sprites of entities that no longer exist.
-    private func refreshSprites() {
+    /// An entity without a sprite isn't drawn, so `reportMissing` logs any found outside a merge.
+    private func refreshSprites(reportMissing: Bool = false) {
         guard let state, let renderer else { return }
         let live = Set(state.entities.map(\.id))
         var updated = sprites.filter { live.contains($0.key) }
         for entity in state.entities where updated[entity.id] == nil {
+            if reportMissing {
+                Diagnostics.log("Drew \(entity.id) (\(entity.pieceIDs.count) piece(s)), which had no sprite")
+            }
             updated[entity.id] = renderer.sprite(for: entity)
         }
         if updated.count != sprites.count || updated.keys.contains(where: { sprites[$0] == nil }) {
@@ -194,12 +202,37 @@ final class PuzzleGame {
 
     /// Save the board so it can be resumed later. Untouched new boards aren't saved.
     func saveProgress() {
-        guard phase == .ready, hasProgress, let state else { return }
+        guard phase == .ready, hasProgress else { return }
+        repairNonFiniteValues()
+        guard let state else { return }
         PuzzleSaveStore.save(
             SavedPuzzle(edges: state.layout.edges, scale: state.scale, entities: state.savedEntities,
                         elapsed: elapsed, zoom: zoom, pan: pan, isCompleted: state.isCompleted),
             for: config
         )
+    }
+
+    /// NaN or infinite values can't be encoded, so one would make every later save
+    /// fail, and a bad pan makes every touch miss every piece. Put them back in range.
+    private func repairNonFiniteValues() {
+        if !zoom.isFinite || !pan.isFinite {
+            Diagnostics.log("Repaired board view: zoom \(zoom), pan \(pan)")
+            zoom = 1
+            pan = .zero
+        }
+        // Put repaired pieces where the player is looking.
+        let center = boardPoint(fromScreen: CGPoint(x: boardSize.width / 2, y: boardSize.height / 2))
+        if let repaired = state?.repairNonFiniteValues(fallback: center), repaired > 0 {
+            Diagnostics.log("Repaired \(repaired) piece(s) with a NaN or infinite position or rotation")
+        }
+    }
+
+    /// Whether `isValid` holds, logging the first bad value of each kind.
+    private func accept(_ isValid: Bool, _ kind: String, _ value: @autoclosure () -> String) -> Bool {
+        if !isValid, reportedRejections.insert(kind).inserted {
+            Diagnostics.log("Ignored \(kind) with a non-finite value: \(value())")
+        }
+        return isValid
     }
 
     private func boardChanged() {
@@ -216,7 +249,22 @@ final class PuzzleGame {
     func togglePause() {
         guard phase == .ready, !isCompleted else { return }
         isPaused.toggle()
-        if isPaused { cancelGestures() }
+        if isPaused {
+            cancelGestures()
+        } else {
+            resetGestures()
+        }
+    }
+
+    /// Start gesture handling from scratch, as reopening the board would: forget
+    /// any gesture in progress and rebuild the gesture surface.
+    private func resetGestures() {
+        dragMode = nil
+        dragMoved = false
+        pinchStart = nil
+        twistStart = nil
+        repairNonFiniteValues()
+        gestureSurfaceID += 1
     }
 
     func pauseIfPlaying() {
@@ -250,7 +298,9 @@ final class PuzzleGame {
     private func setZoom(_ newZoom: CGFloat, around anchor: CGPoint, fromZoom: CGFloat, fromPan: CGPoint) {
         let clamped = min(Self.maxZoom, max(Self.minZoom, newZoom))
         let k = clamped / fromZoom
-        pan = anchor - (anchor - fromPan) * k
+        let newPan = anchor - (anchor - fromPan) * k
+        guard accept(newPan.isFinite, "zoom pan", "\(newPan)") else { return }
+        pan = newPan
         zoom = clamped
     }
 
@@ -289,13 +339,21 @@ final class PuzzleGame {
     /// reset with the next gesture's start). Finish those now; otherwise a stale
     /// pinch or twist makes `beginDrag` ignore every drag until the board reopens.
     func dragBegan() {
+        if dragMode != nil || pinchStart != nil || twistStart != nil {
+            Diagnostics.log("Finished gestures left over from a missed end: drag \(dragMode != nil), "
+                            + "pinch \(pinchStart != nil), twist \(twistStart != nil)")
+        }
         if dragMode != nil { dragEnded() }
         if pinchStart != nil { magnifyEnded() }
         if twistStart != nil { twistEnded() }
+        repairNonFiniteValues()
+        refreshSprites(reportMissing: true)
     }
 
     func dragChanged(start: CGPoint, location: CGPoint) {
-        guard state != nil else { return }
+        guard state != nil,
+              accept(start.isFinite && location.isFinite, "drag", "start \(start), location \(location)")
+        else { return }
         if dragMode == nil { beginDrag(at: start) }
 
         let translation = location - start
@@ -304,11 +362,15 @@ final class PuzzleGame {
         guard let mode = dragMode else { return }
         switch mode {
         case .pan(let startPan):
-            pan = startPan + translation
+            let newPan = startPan + translation
+            if accept(newPan.isFinite, "pan", "\(newPan)") { pan = newPan }
 
         case .piece(let id, let last, let toggleOnTap):
             let p = boardPoint(fromScreen: location)
             let delta = p - last
+            if hypot(delta.x, delta.y) > max(boardSize.width, boardSize.height) {
+                Diagnostics.log("\(id) jumped by \(delta) in one drag update (zoom \(zoom), pan \(pan))")
+            }
             dragMode = .piece(id: id, last: p, toggleOnTap: toggleOnTap)
             guard let st = state else { return }
             if st.selectedIDs.count > 1 && st.selectedIDs.contains(id) {
@@ -360,6 +422,9 @@ final class PuzzleGame {
 
     private func beginDrag(at screenPoint: CGPoint) {
         guard isPlaying, let st = state, pinchStart == nil, twistStart == nil else {
+            if isPlaying {
+                Diagnostics.log("Ignored a drag during a pinch (\(pinchStart != nil)) or twist (\(twistStart != nil))")
+            }
             dragMode = .ignored
             return
         }
@@ -405,7 +470,10 @@ final class PuzzleGame {
     }
 
     func magnifyChanged(magnification: CGFloat, anchor: CGPoint) {
-        guard phase == .ready else { return }
+        guard phase == .ready,
+              accept(magnification.isFinite && anchor.isFinite, "pinch",
+                     "magnification \(magnification), anchor \(anchor)")
+        else { return }
         if pinchStart == nil {
             pinchStart = (zoom, pan)
             // A pinch that began as a background pan should not keep panning or deselect.
@@ -421,6 +489,7 @@ final class PuzzleGame {
 
     /// Two-finger twist rotates the single selected entity.
     func twistChanged(_ angle: Angle) {
+        guard accept(angle.degrees.isFinite, "twist", "\(angle.degrees)") else { return }
         if twistStart == nil {
             if isPlaying, let entity = singleSelection {
                 twistStart = (entity.id, entity.rotation)

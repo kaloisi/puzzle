@@ -37,7 +37,12 @@ enum PuzzleSaveStore {
 
     static func load(for config: GameConfig) -> SavedPuzzle? {
         guard let data = try? Data(contentsOf: fileURL(for: config)) else { return nil }
-        return try? JSONDecoder().decode(SavedPuzzle.self, from: data)
+        do {
+            return try JSONDecoder().decode(SavedPuzzle.self, from: data)
+        } catch {
+            Diagnostics.log("Loading \(key(for: config)) failed: \(error)")
+            return nil
+        }
     }
 
     static func save(_ puzzle: SavedPuzzle, for config: GameConfig) {
@@ -48,6 +53,7 @@ enum PuzzleSaveStore {
             try JSONEncoder().encode(puzzle).write(to: url, options: .atomic)
         } catch {
             // A failed save only costs the player their resume point; keep playing.
+            Diagnostics.log("Saving \(key(for: config)) failed: \(error)")
             return
         }
         setProgress(puzzle.isCompleted ? .solved : .inProgress, for: config)

@@ -31,6 +31,9 @@ extension CGPoint {
     func distance(to other: CGPoint) -> CGFloat {
         hypot(x - other.x, y - other.y)
     }
+
+    /// False if either coordinate is NaN or infinite, which JSON can't encode.
+    var isFinite: Bool { x.isFinite && y.isFinite }
 }
 
 // MARK: - Angles
