@@ -35,7 +35,7 @@ final class PuzzleGame {
     private(set) var elapsed = 0
     var showOriginal = false
     var multiSelectMode = false
-    /// Changed to rebuild the board's gesture surface, which resets SwiftUI's gesture recognizers.
+    /// Changed to rebuild the board's touch surface, which resets its gesture recognizers.
     private(set) var gestureSurfaceID = 0
 
     // MARK: Non-observed working state
@@ -335,8 +335,7 @@ final class PuzzleGame {
 
     /// A new touch sequence started on the board. The drag begins on the first
     /// touch, so any drag, pinch or twist still in progress is left over from a
-    /// gesture whose end was never delivered (SwiftUI can coalesce a gesture state
-    /// reset with the next gesture's start). Finish those now; otherwise a stale
+    /// gesture whose end was never delivered. Finish those now; otherwise a stale
     /// pinch or twist makes `beginDrag` ignore every drag until the board reopens.
     func dragBegan() {
         if dragMode != nil || pinchStart != nil || twistStart != nil {

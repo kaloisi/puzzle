@@ -6,15 +6,6 @@ struct PuzzleBoardView: View {
     @State private var game: PuzzleGame
     @Environment(\.displayScale) private var displayScale
     @Environment(\.scenePhase) private var scenePhase
-    // Gesture state resets when a gesture ends *or* is cancelled (app backgrounded,
-    // system swipe, finger lifted mid-pinch), while onEnded only fires on a normal
-    // end. Finishing gestures from these resets keeps the game from waiting on a
-    // gesture that never ends, which left the board ignoring every drag. A reset
-    // can still be missed when the next gesture starts before the view updates,
-    // so each gesture's first update also finishes whatever was left over.
-    @GestureState private var isDragging = false
-    @GestureState private var isMagnifying = false
-    @GestureState private var isTwisting = false
 
     private let timer = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
     private let autosaveTimer = Timer.publish(every: PuzzleGame.autosaveInterval, on: .main, in: .common)
@@ -42,15 +33,6 @@ struct PuzzleBoardView: View {
                 game.saveProgress()
             }
         }
-        .onChange(of: isDragging) { _, active in
-            if !active { game.dragEnded() }
-        }
-        .onChange(of: isMagnifying) { _, active in
-            if !active { game.magnifyEnded() }
-        }
-        .onChange(of: isTwisting) { _, active in
-            if !active { game.twistEnded() }
-        }
         .onDisappear {
             game.saveProgress()
             game.cancel()
@@ -71,10 +53,8 @@ struct PuzzleBoardView: View {
                         .offset(x: game.pan.x, y: game.pan.y)
                 }
 
-                // Single gesture surface for the whole board.
-                Color.clear
-                    .contentShape(Rectangle())
-                    .gesture(boardGesture)
+                // Single touch surface for the whole board.
+                BoardTouchSurface(game: game)
                     .id(game.gestureSurfaceID)
             }
             .onAppear { game.start(boardSize: geo.size, displayScale: displayScale) }
@@ -82,37 +62,6 @@ struct PuzzleBoardView: View {
                 game.start(boardSize: size, displayScale: displayScale)
             }
         }
-    }
-
-    private var boardGesture: some Gesture {
-        let drag = DragGesture(minimumDistance: 0, coordinateSpace: .local)
-            .updating($isDragging) { _, active, _ in
-                if !active { game.dragBegan() }
-                active = true
-            }
-            .onChanged { value in
-                game.dragChanged(start: value.startLocation, location: value.location)
-            }
-
-        let magnify = MagnifyGesture()
-            .updating($isMagnifying) { _, active, _ in
-                if !active { game.magnifyBegan() }
-                active = true
-            }
-            .onChanged { value in
-                game.magnifyChanged(magnification: value.magnification, anchor: value.startLocation)
-            }
-
-        let twist = RotateGesture()
-            .updating($isTwisting) { _, active, _ in
-                if !active { game.twistBegan() }
-                active = true
-            }
-            .onChanged { value in
-                game.twistChanged(value.rotation)
-            }
-
-        return drag.simultaneously(with: magnify.simultaneously(with: twist))
     }
 
     // MARK: - Overlays
