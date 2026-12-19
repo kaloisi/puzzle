@@ -22,6 +22,19 @@ From the command line:
 xcodebuild build -project ios/JigsawPuzzle.xcodeproj -scheme JigsawPuzzle -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO
 ```
 
+## TestFlight
+
+The app is in App Store Connect as "The Dali Puzzle" (bundle ID
+`com.kaloisi.JigsawPuzzle`, team `FYJ656JAAY`). To ship a new build:
+
+```bash
+ios/testflight.sh
+```
+
+It archives the app and uploads it using the Apple ID signed in under
+Xcode → Settings → Accounts. App Store Connect assigns the build number. The
+build shows up in TestFlight after Apple finishes processing it, usually in 5–15 minutes.
+
 ## Features (same as the web version)
 
 - Start screen with difficulty (Easy 75, Normal 150, Hard 250 pieces) and a
