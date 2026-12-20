@@ -1,6 +1,6 @@
 import Foundation
 
-enum Difficulty: String, CaseIterable, Identifiable {
+enum Difficulty: String, CaseIterable, Identifiable, Codable, Sendable {
     case easy
     case normal
     case hard

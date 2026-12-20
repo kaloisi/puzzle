@@ -30,9 +30,7 @@ struct PuzzleState: @unchecked Sendable {
 
     init(layout: PuzzleLayout, boardSize: CGSize) {
         self.layout = layout
-        let imageSize = layout.imageSize
-        scale = min(boardSize.width * 0.6 / imageSize.width,
-                    boardSize.height * 0.6 / imageSize.height)
+        scale = Self.scale(for: layout.imageSize, boardSize: boardSize)
 
         let padding: CGFloat = 60
         let spanX = max(0, boardSize.width - 2 * padding)
@@ -52,6 +50,58 @@ struct PuzzleState: @unchecked Sendable {
             )
         }
         nextZ = total
+    }
+
+    /// Rebuild a board from a saved game. Positions are stored as fractions of
+    /// the board size, so a game saved on an iPad can be resumed on an iPhone.
+    /// Returns nil if the saved pieces do not match the layout.
+    init?(layout: PuzzleLayout, boardSize: CGSize, restoring saved: [SavedEntity]) {
+        self.layout = layout
+        scale = Self.scale(for: layout.imageSize, boardSize: boardSize)
+
+        var seen = Set<Int>()
+        var restored: [PuzzleEntity] = []
+        restored.reserveCapacity(saved.count)
+        for (index, item) in saved.enumerated() {
+            guard !item.pieces.isEmpty else { return nil }
+            var sum = CGPoint.zero
+            for pid in item.pieces {
+                guard pid >= 0, pid < layout.pieces.count, seen.insert(pid).inserted else { return nil }
+                sum = sum + layout.pieces[pid].centroid
+            }
+            let x = min(1, max(0, item.x))
+            let y = min(1, max(0, item.y))
+            restored.append(PuzzleEntity(
+                id: item.pieces.count == 1 ? "piece-\(item.pieces[0])" : "group-\(UUID().uuidString)",
+                pieceIDs: item.pieces,
+                centroid: sum / CGFloat(item.pieces.count),
+                position: CGPoint(x: CGFloat(x) * boardSize.width, y: CGFloat(y) * boardSize.height),
+                rotation: normalizedDegrees(item.rotation),
+                zIndex: index
+            ))
+        }
+        guard seen.count == layout.pieces.count else { return nil }
+
+        entities = restored
+        nextZ = restored.count
+        isCompleted = restored.count == 1
+    }
+
+    static func scale(for imageSize: CGSize, boardSize: CGSize) -> CGFloat {
+        min(boardSize.width * 0.6 / imageSize.width,
+            boardSize.height * 0.6 / imageSize.height)
+    }
+
+    /// Board contents for saving, back to front, with positions as fractions of `boardSize`.
+    func savedEntities(boardSize: CGSize) -> [SavedEntity] {
+        let w = max(1, boardSize.width)
+        let h = max(1, boardSize.height)
+        return entities.sorted { $0.zIndex < $1.zIndex }.map { e in
+            SavedEntity(pieces: e.pieceIDs,
+                        x: Double(e.position.x / w),
+                        y: Double(e.position.y / h),
+                        rotation: e.rotation)
+        }
     }
 
     // MARK: - Queries

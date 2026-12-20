@@ -3,7 +3,7 @@
 A daily painting jigsaw puzzle.
 
 - **Web app**: React + TypeScript + Vite, in `src/`. Run `npm install && npm run dev`.
-- **Native iPad app**: SwiftUI, in [`ios/`](ios/README.md). Open `ios/JigsawPuzzle.xcodeproj` in Xcode 16+.
+- **Native iPhone & iPad app**: SwiftUI with Game Center saved games, in [`ios/`](ios/README.md). Open `ios/JigsawPuzzle.xcodeproj` in Xcode 16+.
 
 ---
 
