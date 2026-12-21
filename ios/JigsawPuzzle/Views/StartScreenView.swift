@@ -1,3 +1,4 @@
+import GameKit
 import SwiftUI
 
 struct StartScreenView: View {
@@ -7,6 +8,16 @@ struct StartScreenView: View {
     @State private var images: [URL]?
     @State private var selectedImage: URL?
     @State private var loadFailed = false
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    private let store = GameStore.shared
+
+    private var isCompact: Bool { horizontalSizeClass == .compact }
+
+    /// Saved progress for the selected painting at `difficulty`.
+    private func summary(for difficulty: Difficulty) -> SavedPuzzle.Summary? {
+        guard let selectedImage else { return nil }
+        return store.summary(imageURL: selectedImage, difficulty: difficulty)
+    }
 
     var body: some View {
         ZStack {
@@ -21,11 +32,23 @@ struct StartScreenView: View {
                 .scrollBounceBehavior(.basedOnSize)
             }
         }
+        .onAppear {
+            // Game Center button (profile, friends); only shown when signed in.
+            GKAccessPoint.shared.location = .topLeading
+            GKAccessPoint.shared.isActive = true
+        }
+        .onDisappear {
+            GKAccessPoint.shared.isActive = false
+        }
     }
 
     private func cardWidth(for size: CGSize) -> CGFloat {
-        size.width > size.height ? min(760, size.width - 48) : 460
+        let preferred: CGFloat = size.width > size.height ? 760 : 460
+        // Leave the outer padding free on narrow screens (iPhone).
+        return max(0, min(preferred, size.width - 2 * outerPadding))
     }
+
+    private var outerPadding: CGFloat { isCompact ? 16 : 24 }
 
     private func card(width: CGFloat) -> some View {
         VStack(spacing: 28) {
@@ -41,25 +64,32 @@ struct StartScreenView: View {
             VStack(alignment: .leading, spacing: 8) {
                 sectionLabel("Choose an image")
                 carousel
-                    .frame(height: 174)
+                    .frame(height: isCompact ? 144 : 174)
                     .frame(maxWidth: .infinity)
                     .background(Color.white.opacity(0.07),
                                 in: RoundedRectangle(cornerRadius: 12, style: .continuous))
             }
 
-            Button {
-                if let selectedImage {
-                    onStart(GameConfig(imageURL: selectedImage, difficulty: difficulty))
+            VStack(spacing: 10) {
+                if let status = statusText {
+                    Text(status)
+                        .font(.system(size: 14))
+                        .foregroundStyle(.white.opacity(0.7))
                 }
-            } label: {
-                Text("Start").frame(maxWidth: .infinity)
+                Button {
+                    if let selectedImage {
+                        onStart(GameConfig(imageURL: selectedImage, difficulty: difficulty))
+                    }
+                } label: {
+                    Text(startTitle).frame(maxWidth: .infinity)
+                }
+                .buttonStyle(PrimaryButtonStyle())
+                .disabled(selectedImage == nil)
+                .opacity(selectedImage == nil ? 0.5 : 1)
             }
-            .buttonStyle(PrimaryButtonStyle())
-            .disabled(selectedImage == nil)
-            .opacity(selectedImage == nil ? 0.5 : 1)
         }
-        .padding(.horizontal, 40)
-        .padding(.vertical, 36)
+        .padding(.horizontal, isCompact ? 20 : 40)
+        .padding(.vertical, isCompact ? 24 : 36)
         .frame(width: width)
         .background(Color.black.opacity(0.55), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
         .overlay(
@@ -67,8 +97,22 @@ struct StartScreenView: View {
                 .stroke(Color.white.opacity(0.1), lineWidth: 1)
         )
         .shadow(color: .black.opacity(0.4), radius: 30, y: 20)
-        .padding(24)
+        .padding(outerPadding)
         .task { await loadImages() }
+    }
+
+    private var startTitle: String {
+        guard let saved = summary(for: difficulty) else { return "Start" }
+        return saved.isCompleted ? "View" : "Resume"
+    }
+
+    private var statusText: String? {
+        guard let saved = summary(for: difficulty) else { return nil }
+        if saved.isCompleted {
+            let best = saved.bestTime ?? saved.elapsed
+            return "Completed in \(formatTime(saved.elapsed))" + (best < saved.elapsed ? " · best \(formatTime(best))" : "")
+        }
+        return "In progress · \(formatTime(saved.elapsed))"
     }
 
     @ViewBuilder
@@ -113,8 +157,18 @@ struct StartScreenView: View {
             } placeholder: {
                 Color.black.opacity(0.3)
             }
-            .frame(width: 200, height: 150)
+            .frame(width: isCompact ? 160 : 200, height: isCompact ? 120 : 150)
             .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .overlay(alignment: .topTrailing) {
+                if let saved = store.summary(imageURL: url, difficulty: difficulty) {
+                    Image(systemName: saved.isCompleted ? "checkmark.circle.fill" : "circle.lefthalf.filled")
+                        .font(.system(size: 18, weight: .semibold))
+                        .foregroundStyle(.white, Color.puzzleAccent)
+                        .padding(6)
+                        .shadow(color: .black.opacity(0.5), radius: 3)
+                        .accessibilityHidden(true)
+                }
+            }
             .overlay(
                 RoundedRectangle(cornerRadius: 10, style: .continuous)
                     .stroke(isSelected ? Color.puzzleAccent : Color.clear, lineWidth: 3)
@@ -122,8 +176,14 @@ struct StartScreenView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("Image \(index + 1) of \(total)")
+        .accessibilityLabel(thumbnailLabel(url, index: index, total: total))
         .accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
+
+    private func thumbnailLabel(_ url: URL, index: Int, total: Int) -> String {
+        let base = "Image \(index + 1) of \(total)"
+        guard let saved = store.summary(imageURL: url, difficulty: difficulty) else { return base }
+        return base + (saved.isCompleted ? ", completed" : ", in progress")
     }
 
     private struct ImageRow: Decodable {
@@ -152,9 +212,15 @@ struct StartScreenView: View {
                     VStack(spacing: 2) {
                         Text(d.title)
                             .font(.system(size: 16, weight: isSelected ? .bold : .medium))
-                        Text("\(d.pieceCount) pcs")
-                            .font(.system(size: 12))
-                            .opacity(0.6)
+                        HStack(spacing: 3) {
+                            if let saved = summary(for: d) {
+                                Image(systemName: saved.isCompleted ? "checkmark.circle.fill" : "circle.lefthalf.filled")
+                                    .accessibilityLabel(saved.isCompleted ? "Completed" : "In progress")
+                            }
+                            Text("\(d.pieceCount) pcs")
+                        }
+                        .font(.system(size: 12))
+                        .opacity(0.6)
                     }
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 10)

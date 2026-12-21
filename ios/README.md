@@ -1,20 +1,27 @@
-# Jigsaw Puzzle for iPad (native Swift)
+# Jigsaw Puzzle for iPhone and iPad (native Swift)
 
 A 100% native SwiftUI port of the web jigsaw puzzle in `../src`. It has no
-web views and no third-party dependencies, only SwiftUI, UIKit and CoreGraphics.
+web views and no third-party dependencies, only SwiftUI, UIKit, CoreGraphics
+and GameKit.
 
 ## Requirements
 
 - Xcode 16 or later (the project uses Xcode 16 folder-synchronized groups)
-- iPadOS 17 or later (iPad only)
+- iOS / iPadOS 17 or later (iPhone and iPad)
 
 ## Running
 
 1. Open `ios/JigsawPuzzle.xcodeproj` in Xcode.
-2. Select the **JigsawPuzzle** scheme and an iPad simulator or a connected iPad.
-3. To run on a real device, choose your team under
-   *Signing & Capabilities* (and change the bundle identifier if needed).
+2. Select the **JigsawPuzzle** scheme and an iPhone or iPad simulator, or a connected device.
+3. Choose your team under *Signing & Capabilities* (and change the bundle
+   identifier if needed). The target already lists the **Game Center** and
+   **iCloud** (iCloud Documents, container `iCloud.com.kaloisi.JigsawPuzzle`)
+   capabilities in `JigsawPuzzle.entitlements`; with automatic signing Xcode
+   registers them for your App ID. If you change the bundle identifier, change
+   the iCloud container to match.
 4. Press **Run** (⌘R).
+
+The app runs without Game Center too: progress is then only kept on the device.
 
 From the command line:
 
@@ -32,9 +39,41 @@ xcodebuild build -project ios/JigsawPuzzle.xcodeproj -scheme JigsawPuzzle -desti
 - Pieces snap together (within 20 pt and 15°) into groups, with chain reactions.
 - Timer with pause/resume. The timer also pauses when the app goes to the background.
 - Zoom in, zoom out and reset, plus a reference image on Easy and Normal.
-- A completion screen when every piece is joined.
+- A completion screen when every piece is joined, with your best time and **Play Again**.
 
-## iPad controls
+## Saved games and Game Center
+
+Progress on every puzzle (each painting and difficulty) is saved automatically:
+piece positions, rotations, joined groups, the timer and your best time.
+
+- Each save is written to a JSON file in the app's Application Support folder
+  first, so saving works offline and without a Game Center account.
+- When the player is signed in to Game Center, saves are also stored as
+  **Game Center saved games** (`GKSavedGame`, one per puzzle, named
+  `puzzle-<hash of the image URL>-<difficulty>`). That lets you start a puzzle on an iPad
+  and finish it on an iPhone. Piece positions are stored relative to the board
+  size, so they fit either screen.
+- Routine saves (after each move) upload after 10 seconds; pausing, leaving a
+  puzzle, finishing it or sending the app to the background uploads right away.
+- At launch, and when a puzzle opens (waiting at most 6 seconds), local saves
+  are reconciled with Game Center. The most recently saved version of a puzzle
+  wins, conflicting versions from two devices are resolved the same way, and
+  the best time is the fastest one from any device.
+- The start screen marks paintings that are in progress or completed (for the
+  selected difficulty), and the button changes to **Resume** or **View**. The Game Center access point is
+  shown in the top-left corner of the start screen.
+
+Game Center saved games are stored in the player's iCloud, so they need
+iCloud Drive to be turned on for the device.
+
+## iPhone
+
+The same app runs on iPhone in portrait and landscape. On iPhone the start
+screen uses a narrower card and smaller carousel thumbnails, and the in-game buttons, completion card
+and reference image use smaller sizes and margins. Pinch to zoom in for the
+250-piece puzzles.
+
+## Touch controls
 
 | Action | Gesture |
 | --- | --- |
@@ -58,6 +97,9 @@ JigsawPuzzle/
     PuzzleState.swift        Entities, selection, hit testing, snapping rules
     PuzzleGame.swift         @Observable view model: loading, zoom/pan, timer, gestures
     GameConfig.swift         Difficulty and image URL
+  Persistence/
+    SavedPuzzle.swift        Codable saved game (pieces, groups, timer, best time)
+    GameStore.swift          Local save files + Game Center sign-in and saved-game sync
   Rendering/
     SpriteRenderer.swift     Pre-renders each piece/group into a bitmap
   Views/

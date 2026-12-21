@@ -16,10 +16,35 @@ struct PieceDefinition: Identifiable, @unchecked Sendable {
     let neighbors: [Int]
 }
 
+/// Tab directions of every shared edge, so a puzzle can be rebuilt with
+/// exactly the same piece shapes when a saved game is resumed.
+struct PuzzleEdges: Codable, Equatable, Sendable {
+    /// `horizontal[r][c]`: +1 = tab protrudes downward on the edge between row r and r+1.
+    var horizontal: [[Int8]]
+    /// `vertical[r][c]`: +1 = tab protrudes rightward on the edge between col c and c+1.
+    var vertical: [[Int8]]
+
+    static func random(rows: Int, cols: Int) -> PuzzleEdges {
+        PuzzleEdges(
+            horizontal: (0..<max(0, rows - 1)).map { _ in (0..<cols).map { _ in Bool.random() ? 1 : -1 } },
+            vertical: (0..<rows).map { _ in (0..<max(0, cols - 1)).map { _ in Bool.random() ? 1 : -1 } }
+        )
+    }
+
+    func matches(rows: Int, cols: Int) -> Bool {
+        let valid: (Int8) -> Bool = { $0 == 1 || $0 == -1 }
+        return horizontal.count == max(0, rows - 1)
+            && horizontal.allSatisfy { $0.count == cols && $0.allSatisfy(valid) }
+            && vertical.count == rows
+            && vertical.allSatisfy { $0.count == max(0, cols - 1) && $0.allSatisfy(valid) }
+    }
+}
+
 struct PuzzleLayout: @unchecked Sendable {
     let imageSize: CGSize
     let rows: Int
     let cols: Int
+    let edges: PuzzleEdges
     /// Indexed by piece id.
     let pieces: [PieceDefinition]
 }
@@ -28,7 +53,9 @@ struct PuzzleLayout: @unchecked Sendable {
 /// Each shared edge is randomly assigned a tab or blank, and adjacent pieces
 /// always have complementary shapes.
 enum PuzzleGenerator {
-    static func makeLayout(imageSize: CGSize, pieceCount: Int) -> PuzzleLayout {
+    /// Builds the layout. Pass `edges` from a saved game to recreate the same
+    /// piece shapes; if they do not fit the grid, new random edges are used.
+    static func makeLayout(imageSize: CGSize, pieceCount: Int, edges savedEdges: PuzzleEdges? = nil) -> PuzzleLayout {
         let imgW = Double(imageSize.width)
         let imgH = Double(imageSize.height)
 
@@ -43,12 +70,14 @@ enum PuzzleGenerator {
         // 2. Edge directions.
         // hEdge[r][c]: +1 = tab protrudes downward on the edge between row r and r+1
         // vEdge[r][c]: +1 = tab protrudes rightward on the edge between col c and c+1
-        let hEdge: [[CGFloat]] = (0..<max(0, rows - 1)).map { _ in
-            (0..<cols).map { _ in Bool.random() ? 1 : -1 }
+        let edges: PuzzleEdges
+        if let savedEdges, savedEdges.matches(rows: rows, cols: cols) {
+            edges = savedEdges
+        } else {
+            edges = .random(rows: rows, cols: cols)
         }
-        let vEdge: [[CGFloat]] = (0..<rows).map { _ in
-            (0..<max(0, cols - 1)).map { _ in Bool.random() ? 1 : -1 }
-        }
+        let hEdge: [[CGFloat]] = edges.horizontal.map { row in row.map { CGFloat($0) } }
+        let vEdge: [[CGFloat]] = edges.vertical.map { row in row.map { CGFloat($0) } }
 
         // 3. Pieces
         var pieces: [PieceDefinition] = []
@@ -99,7 +128,7 @@ enum PuzzleGenerator {
             }
         }
 
-        return PuzzleLayout(imageSize: imageSize, rows: rows, cols: cols, pieces: pieces)
+        return PuzzleLayout(imageSize: imageSize, rows: rows, cols: cols, edges: edges, pieces: pieces)
     }
 
     /// Horizontal edge from `xa` to `xb` at fixed `y`.
