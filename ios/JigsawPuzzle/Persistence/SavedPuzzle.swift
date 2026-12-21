@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 
 /// One piece or merged group as stored in a saved game.
@@ -11,15 +12,15 @@ struct SavedEntity: Codable, Equatable, Sendable {
     var rotation: Double
 }
 
-/// Everything needed to resume one daily puzzle at one difficulty.
+/// Everything needed to resume one painting's puzzle at one difficulty.
 /// Stored as JSON, locally and as a Game Center saved game named `key`.
 struct SavedPuzzle: Codable, Equatable, Sendable {
     static let currentVersion = 1
     static let keyPrefix = "puzzle-"
 
     var version: Int = SavedPuzzle.currentVersion
-    /// `yyyy-MM-dd`, as in `GameConfig.dayString(for:)`.
-    var day: String
+    /// The painting's image URL, as listed by the image service.
+    var image: String
     var difficulty: Difficulty
     var rows: Int
     var cols: Int
@@ -33,14 +34,22 @@ struct SavedPuzzle: Codable, Equatable, Sendable {
     var bestTime: Int?
     var savedAt: Date
 
-    var key: String { Self.key(day: day, difficulty: difficulty) }
+    var key: String { Self.key(image: image, difficulty: difficulty) }
 
-    static func key(day: String, difficulty: Difficulty) -> String {
-        "\(keyPrefix)\(day)-\(difficulty.rawValue)"
+    /// `puzzle-<image hash>-<difficulty>`: short, file-name and Game Center safe,
+    /// and the same on every device for the same painting.
+    static func key(image: String, difficulty: Difficulty) -> String {
+        let digest = SHA256.hash(data: Data(image.utf8))
+        let hash = digest.prefix(8).map { String(format: "%02x", $0) }.joined()
+        return "\(keyPrefix)\(hash)-\(difficulty.rawValue)"
+    }
+
+    static func key(imageURL: URL, difficulty: Difficulty) -> String {
+        key(image: imageURL.absoluteString, difficulty: difficulty)
     }
 
     static func key(for config: GameConfig) -> String {
-        key(day: GameConfig.dayString(for: config.date), difficulty: config.difficulty)
+        key(imageURL: config.imageURL, difficulty: config.difficulty)
     }
 
     /// Small description of a save, for the start screen.

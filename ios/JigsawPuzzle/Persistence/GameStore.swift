@@ -66,8 +66,8 @@ final class GameStore {
 
     // MARK: - Public API
 
-    func summary(for config: GameConfig) -> SavedPuzzle.Summary? {
-        summaries[SavedPuzzle.key(for: config)]
+    func summary(imageURL: URL, difficulty: Difficulty) -> SavedPuzzle.Summary? {
+        summaries[SavedPuzzle.key(imageURL: imageURL, difficulty: difficulty)]
     }
 
     /// Signs in to Game Center. Call once at launch. If the player still needs to

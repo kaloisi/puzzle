@@ -32,9 +32,9 @@ xcodebuild build -project ios/JigsawPuzzle.xcodeproj -scheme JigsawPuzzle -desti
 ## Features (same as the web version)
 
 - Start screen with difficulty (Easy 75, Normal 150, Hard 250 pieces) and a
-  calendar to pick the daily painting (from Feb 22, 2026 to today).
-- Painting loaded from the same image service as the web app
-  (`https://puzzle.white-hat-de0d.workers.dev/<yyyy-MM-dd>`).
+  carousel to pick the painting.
+- Paintings listed by the same image service as the web app
+  (`https://puzzle.white-hat-de0d.workers.dev/all`).
 - Classic tab/blank jigsaw pieces scattered and randomly rotated in 15° steps.
 - Pieces snap together (within 20 pt and 15°) into groups, with chain reactions.
 - Timer with pause/resume. The timer also pauses when the app goes to the background.
@@ -43,14 +43,14 @@ xcodebuild build -project ios/JigsawPuzzle.xcodeproj -scheme JigsawPuzzle -desti
 
 ## Saved games and Game Center
 
-Progress on every puzzle (each date and difficulty) is saved automatically:
+Progress on every puzzle (each painting and difficulty) is saved automatically:
 piece positions, rotations, joined groups, the timer and your best time.
 
 - Each save is written to a JSON file in the app's Application Support folder
   first, so saving works offline and without a Game Center account.
 - When the player is signed in to Game Center, saves are also stored as
   **Game Center saved games** (`GKSavedGame`, one per puzzle, named
-  `puzzle-<yyyy-MM-dd>-<difficulty>`). That lets you start a puzzle on an iPad
+  `puzzle-<hash of the image URL>-<difficulty>`). That lets you start a puzzle on an iPad
   and finish it on an iPhone. Piece positions are stored relative to the board
   size, so they fit either screen.
 - Routine saves (after each move) upload after 10 seconds; pausing, leaving a
@@ -59,8 +59,8 @@ piece positions, rotations, joined groups, the timer and your best time.
   are reconciled with Game Center. The most recently saved version of a puzzle
   wins, conflicting versions from two devices are resolved the same way, and
   the best time is the fastest one from any device.
-- The start screen shows which puzzles are in progress or completed, and the
-  button changes to **Resume** or **View**. The Game Center access point is
+- The start screen marks paintings that are in progress or completed (for the
+  selected difficulty), and the button changes to **Resume** or **View**. The Game Center access point is
   shown in the top-left corner of the start screen.
 
 Game Center saved games are stored in the player's iCloud, so they need
@@ -69,7 +69,7 @@ iCloud Drive to be turned on for the device.
 ## iPhone
 
 The same app runs on iPhone in portrait and landscape. On iPhone the start
-screen uses the compact date picker, and the in-game buttons, completion card
+screen uses a narrower card and smaller carousel thumbnails, and the in-game buttons, completion card
 and reference image use smaller sizes and margins. Pinch to zoom in for the
 250-piece puzzles.
 
@@ -103,7 +103,7 @@ JigsawPuzzle/
   Rendering/
     SpriteRenderer.swift     Pre-renders each piece/group into a bitmap
   Views/
-    StartScreenView.swift    Difficulty + date picker
+    StartScreenView.swift    Difficulty + image carousel
     PuzzleBoardView.swift    Board, gestures and HUD overlays
     PieceSpriteView.swift    Piece drawing, selection outline and rotation handle
     Theme.swift              Colors and button styles

@@ -5,20 +5,18 @@ struct StartScreenView: View {
     var onStart: (GameConfig) -> Void
 
     @State private var difficulty: Difficulty = .normal
-    @State private var date: Date = Calendar.current.startOfDay(for: Date())
+    @State private var images: [URL]?
+    @State private var selectedImage: URL?
+    @State private var loadFailed = false
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     private let store = GameStore.shared
 
     private var isCompact: Bool { horizontalSizeClass == .compact }
 
+    /// Saved progress for the selected painting at `difficulty`.
     private func summary(for difficulty: Difficulty) -> SavedPuzzle.Summary? {
-        store.summary(for: GameConfig(date: date, difficulty: difficulty))
-    }
-
-    private var dateRange: ClosedRange<Date> {
-        let today = Calendar.current.startOfDay(for: Date())
-        let first = GameConfig.firstPuzzleDate
-        return first...max(first, today)
+        guard let selectedImage else { return nil }
+        return store.summary(imageURL: selectedImage, difficulty: difficulty)
     }
 
     var body: some View {
@@ -27,7 +25,7 @@ struct StartScreenView: View {
 
             GeometryReader { geo in
                 ScrollView {
-                    card
+                    card(width: cardWidth(for: geo.size))
                         .frame(maxWidth: .infinity)
                         .frame(minHeight: geo.size.height)
                 }
@@ -44,7 +42,15 @@ struct StartScreenView: View {
         }
     }
 
-    private var card: some View {
+    private func cardWidth(for size: CGSize) -> CGFloat {
+        let preferred: CGFloat = size.width > size.height ? 760 : 460
+        // Leave the outer padding free on narrow screens (iPhone).
+        return max(0, min(preferred, size.width - 2 * outerPadding))
+    }
+
+    private var outerPadding: CGFloat { isCompact ? 16 : 24 }
+
+    private func card(width: CGFloat) -> some View {
         VStack(spacing: 28) {
             Text("Jigsaw Puzzle")
                 .font(.system(size: 34, weight: .bold))
@@ -56,8 +62,12 @@ struct StartScreenView: View {
             }
 
             VStack(alignment: .leading, spacing: 8) {
-                sectionLabel("Select a date")
-                datePicker
+                sectionLabel("Choose an image")
+                carousel
+                    .frame(height: isCompact ? 144 : 174)
+                    .frame(maxWidth: .infinity)
+                    .background(Color.white.opacity(0.07),
+                                in: RoundedRectangle(cornerRadius: 12, style: .continuous))
             }
 
             VStack(spacing: 10) {
@@ -67,52 +77,28 @@ struct StartScreenView: View {
                         .foregroundStyle(.white.opacity(0.7))
                 }
                 Button {
-                    onStart(GameConfig(date: date, difficulty: difficulty))
+                    if let selectedImage {
+                        onStart(GameConfig(imageURL: selectedImage, difficulty: difficulty))
+                    }
                 } label: {
                     Text(startTitle).frame(maxWidth: .infinity)
                 }
                 .buttonStyle(PrimaryButtonStyle())
+                .disabled(selectedImage == nil)
+                .opacity(selectedImage == nil ? 0.5 : 1)
             }
         }
         .padding(.horizontal, isCompact ? 20 : 40)
         .padding(.vertical, isCompact ? 24 : 36)
-        .frame(maxWidth: 460)
+        .frame(width: width)
         .background(Color.black.opacity(0.55), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 20, style: .continuous)
                 .stroke(Color.white.opacity(0.1), lineWidth: 1)
         )
         .shadow(color: .black.opacity(0.4), radius: 30, y: 20)
-        .padding(isCompact ? 16 : 24)
-    }
-
-    /// The full calendar does not fit an iPhone card, so iPhone uses the compact
-    /// picker that opens the calendar in a popover.
-    @ViewBuilder
-    private var datePicker: some View {
-        if isCompact {
-            HStack {
-                Text("Puzzle date")
-                    .foregroundStyle(.white)
-                Spacer()
-                DatePicker("Puzzle date", selection: $date, in: dateRange, displayedComponents: .date)
-                    .datePickerStyle(.compact)
-                    .labelsHidden()
-                    .tint(.puzzleAccent)
-            }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 8)
-            .background(Color.white.opacity(0.07),
-                        in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-        } else {
-            DatePicker("Puzzle date", selection: $date, in: dateRange, displayedComponents: .date)
-                .datePickerStyle(.graphical)
-                .labelsHidden()
-                .tint(.puzzleAccent)
-                .padding(12)
-                .background(Color.white.opacity(0.07),
-                            in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-        }
+        .padding(outerPadding)
+        .task { await loadImages() }
     }
 
     private var startTitle: String {
@@ -127,6 +113,93 @@ struct StartScreenView: View {
             return "Completed in \(formatTime(saved.elapsed))" + (best < saved.elapsed ? " · best \(formatTime(best))" : "")
         }
         return "In progress · \(formatTime(saved.elapsed))"
+    }
+
+    @ViewBuilder
+    private var carousel: some View {
+        if loadFailed {
+            VStack(spacing: 8) {
+                Text("Couldn't load images.")
+                    .foregroundStyle(.white.opacity(0.6))
+                Button("Try again") {
+                    loadFailed = false
+                    Task { await loadImages() }
+                }
+                .tint(.puzzleAccent)
+            }
+        } else if let images {
+            ScrollViewReader { proxy in
+                ScrollView(.horizontal, showsIndicators: false) {
+                    LazyHStack(spacing: 8) {
+                        ForEach(images, id: \.self) { url in
+                            thumbnail(url, index: images.firstIndex(of: url) ?? 0, total: images.count)
+                                .id(url)
+                        }
+                    }
+                    .padding(12)
+                }
+                .onChange(of: selectedImage) { _, newValue in
+                    withAnimation { proxy.scrollTo(newValue, anchor: .center) }
+                }
+            }
+        } else {
+            ProgressView().tint(.white)
+        }
+    }
+
+    private func thumbnail(_ url: URL, index: Int, total: Int) -> some View {
+        let isSelected = url == selectedImage
+        return Button {
+            selectedImage = url
+        } label: {
+            AsyncImage(url: GameConfig.thumbnailURL(for: url)) { image in
+                image.resizable().scaledToFill()
+            } placeholder: {
+                Color.black.opacity(0.3)
+            }
+            .frame(width: isCompact ? 160 : 200, height: isCompact ? 120 : 150)
+            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .overlay(alignment: .topTrailing) {
+                if let saved = store.summary(imageURL: url, difficulty: difficulty) {
+                    Image(systemName: saved.isCompleted ? "checkmark.circle.fill" : "circle.lefthalf.filled")
+                        .font(.system(size: 18, weight: .semibold))
+                        .foregroundStyle(.white, Color.puzzleAccent)
+                        .padding(6)
+                        .shadow(color: .black.opacity(0.5), radius: 3)
+                        .accessibilityHidden(true)
+                }
+            }
+            .overlay(
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .stroke(isSelected ? Color.puzzleAccent : Color.clear, lineWidth: 3)
+            )
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(thumbnailLabel(url, index: index, total: total))
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
+
+    private func thumbnailLabel(_ url: URL, index: Int, total: Int) -> String {
+        let base = "Image \(index + 1) of \(total)"
+        guard let saved = store.summary(imageURL: url, difficulty: difficulty) else { return base }
+        return base + (saved.isCompleted ? ", completed" : ", in progress")
+    }
+
+    private struct ImageRow: Decodable {
+        let url: URL
+    }
+
+    private func loadImages() async {
+        guard images == nil else { return }
+        do {
+            let (data, _) = try await URLSession.shared.data(from: GameConfig.imagesListURL)
+            let rows = try JSONDecoder().decode([ImageRow].self, from: data)
+            images = rows.map(\.url)
+            selectedImage = rows.first?.url
+        } catch {
+            loadFailed = true
+        }
     }
 
     private var difficultyPicker: some View {

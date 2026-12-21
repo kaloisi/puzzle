@@ -230,7 +230,7 @@ final class PuzzleGame {
             bestTime = min(bestTime ?? elapsed, elapsed)
         }
         let puzzle = SavedPuzzle(
-            day: GameConfig.dayString(for: config.date),
+            image: config.imageURL.absoluteString,
             difficulty: config.difficulty,
             rows: state.layout.rows,
             cols: state.layout.cols,
