@@ -6,6 +6,13 @@ struct PuzzleBoardView: View {
     @State private var game: PuzzleGame
     @Environment(\.displayScale) private var displayScale
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
+
+    /// iPhone (either orientation) or a narrow iPad split view.
+    private var isCompact: Bool {
+        horizontalSizeClass == .compact || verticalSizeClass == .compact
+    }
 
     private let timer = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
     private let autosaveTimer = Timer.publish(every: PuzzleGame.autosaveInterval, on: .main, in: .common)
@@ -23,20 +30,15 @@ struct PuzzleBoardView: View {
 
             overlays
         }
+        .environment(\.hudButtonSize, isCompact ? 44 : 48)
         .statusBarHidden()
         .persistentSystemOverlays(.hidden)
         .onReceive(timer) { _ in game.tick() }
-        .onReceive(autosaveTimer) { _ in game.saveProgress() }
+        .onReceive(autosaveTimer) { _ in game.save(uploadNow: false) }
         .onChange(of: scenePhase) { _, phase in
-            if phase != .active {
-                game.pauseIfPlaying()
-                game.saveProgress()
-            }
+            if phase != .active { game.pauseIfPlaying() }
         }
-        .onDisappear {
-            game.saveProgress()
-            game.cancel()
-        }
+        .onDisappear { game.close() }
     }
 
     // MARK: - Board
@@ -128,7 +130,7 @@ struct PuzzleBoardView: View {
             Spacer()
             selectionToolbar
         }
-        .padding(16)
+        .padding(isCompact ? 8 : 16)
     }
 
     private var zoomControls: some View {
@@ -153,10 +155,10 @@ struct PuzzleBoardView: View {
     private var timerControls: some View {
         HStack(spacing: 10) {
             Text(formatTime(game.elapsed))
-                .font(.system(size: 22).monospacedDigit())
+                .font(.system(size: isCompact ? 18 : 22).monospacedDigit())
                 .foregroundStyle(.white)
-                .padding(.horizontal, 16)
-                .frame(minWidth: 90, minHeight: 48)
+                .padding(.horizontal, isCompact ? 10 : 16)
+                .frame(minWidth: isCompact ? 70 : 90, minHeight: isCompact ? 44 : 48)
                 .background(Color.black.opacity(0.6), in: RoundedRectangle(cornerRadius: 8))
             Button {
                 game.togglePause()
@@ -165,13 +167,14 @@ struct PuzzleBoardView: View {
             }
             .buttonStyle(HUDButtonStyle())
             .accessibilityLabel(game.isPaused ? "Resume" : "Pause")
+            // Progress is saved on the way out, so no confirmation is needed.
             Button {
                 onClose()
             } label: {
                 Image(systemName: "xmark")
             }
             .buttonStyle(HUDButtonStyle())
-            .accessibilityLabel("Back to menu")
+            .accessibilityLabel("Save and go back to menu")
         }
     }
 
@@ -224,26 +227,36 @@ struct PuzzleBoardView: View {
     private var completionCard: some View {
         VStack(spacing: 8) {
             Text("Congratulations!")
-                .font(.system(size: 36))
+                .font(.system(size: isCompact ? 28 : 36))
             Text("You completed the puzzle in \(formatTime(game.elapsed))")
-                .font(.system(size: 20))
+                .font(.system(size: isCompact ? 17 : 20))
                 .opacity(0.8)
-                .padding(.bottom, 16)
-            HStack(spacing: 12) {
-                Button("Reset") { game.reset() }
-                    .buttonStyle(PrimaryButtonStyle())
-                    .accessibilityHint("Shuffles the pieces to play this puzzle again")
-                Button("Back to Menu") { onClose() }
-                    .buttonStyle(PrimaryButtonStyle())
+            if let best = game.bestTime, best < game.elapsed {
+                Text("Best time: \(formatTime(best))")
+                    .font(.system(size: isCompact ? 15 : 17))
+                    .opacity(0.6)
             }
+            ViewThatFits {
+                HStack(spacing: 12) { completionButtons }
+                VStack(spacing: 12) { completionButtons }
+            }
+            .padding(.top, 16)
         }
         .foregroundStyle(.white)
         .multilineTextAlignment(.center)
-        .padding(.horizontal, 64)
-        .padding(.vertical, 48)
+        .padding(.horizontal, isCompact ? 24 : 64)
+        .padding(.vertical, isCompact ? 28 : 48)
         .background(Color.black.opacity(0.85), in: RoundedRectangle(cornerRadius: 20))
         .shadow(color: .black.opacity(0.5), radius: 30)
-        .padding(24)
+        .padding(isCompact ? 16 : 24)
+    }
+
+    @ViewBuilder
+    private var completionButtons: some View {
+        Button("Play Again") { game.playAgain() }
+            .buttonStyle(PrimaryButtonStyle())
+        Button("Back to Menu") { onClose() }
+            .buttonStyle(PrimaryButtonStyle())
     }
 
     private func referenceImage(_ image: UIImage) -> some View {
@@ -255,7 +268,7 @@ struct PuzzleBoardView: View {
                 .scaledToFit()
                 .clipShape(RoundedRectangle(cornerRadius: 12))
                 .shadow(color: .black.opacity(0.6), radius: 30, y: 20)
-                .padding(60)
+                .padding(isCompact ? 16 : 60)
         }
         .contentShape(Rectangle())
         .onTapGesture { game.showOriginal = false }

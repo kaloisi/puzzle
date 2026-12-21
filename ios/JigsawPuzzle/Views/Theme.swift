@@ -47,15 +47,37 @@ struct PrimaryButtonStyle: ButtonStyle {
     }
 }
 
+private struct HUDButtonSizeKey: EnvironmentKey {
+    static let defaultValue: CGFloat = 48
+}
+
+extension EnvironmentValues {
+    /// Side length of the square in-game buttons (smaller on iPhone).
+    var hudButtonSize: CGFloat {
+        get { self[HUDButtonSizeKey.self] }
+        set { self[HUDButtonSizeKey.self] = newValue }
+    }
+}
+
 /// Square translucent button used for the in-game controls.
 struct HUDButtonStyle: ButtonStyle {
     var isActive = false
 
     func makeBody(configuration: Configuration) -> some View {
+        HUDButtonBody(configuration: configuration, isActive: isActive)
+    }
+}
+
+private struct HUDButtonBody: View {
+    let configuration: ButtonStyleConfiguration
+    let isActive: Bool
+    @Environment(\.hudButtonSize) private var size
+
+    var body: some View {
         configuration.label
-            .font(.system(size: 20, weight: .semibold))
+            .font(.system(size: size * 0.42, weight: .semibold))
             .foregroundStyle(.white)
-            .frame(width: 48, height: 48)
+            .frame(width: size, height: size)
             .background(
                 (isActive ? Color.puzzleAccent : Color.black.opacity(0.6)),
                 in: RoundedRectangle(cornerRadius: 10, style: .continuous)

@@ -1,3 +1,4 @@
+import GameKit
 import SwiftUI
 
 struct StartScreenView: View {
@@ -5,9 +6,17 @@ struct StartScreenView: View {
 
     @State private var difficulty: Difficulty = .normal
     @State private var selectedImage: URL?
-    @State private var progress: [String: PuzzleProgress] = [:]
-
     private var library: ImageLibrary { .shared }
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    private let store = GameStore.shared
+
+    private var isCompact: Bool { horizontalSizeClass == .compact }
+
+    /// Saved progress for the selected painting at `difficulty`.
+    private func summary(for difficulty: Difficulty) -> SavedPuzzle.Summary? {
+        guard let selectedImage else { return nil }
+        return store.summary(imageURL: selectedImage, difficulty: difficulty)
+    }
 
     var body: some View {
         ZStack {
@@ -22,11 +31,23 @@ struct StartScreenView: View {
                 .scrollBounceBehavior(.basedOnSize)
             }
         }
+        .onAppear {
+            // Game Center button (profile, friends); only shown when signed in.
+            GKAccessPoint.shared.location = .topLeading
+            GKAccessPoint.shared.isActive = true
+        }
+        .onDisappear {
+            GKAccessPoint.shared.isActive = false
+        }
     }
 
     private func cardWidth(for size: CGSize) -> CGFloat {
-        size.width > size.height ? min(760, size.width - 48) : 460
+        let preferred: CGFloat = size.width > size.height ? 760 : 460
+        // Leave the outer padding free on narrow screens (iPhone).
+        return max(0, min(preferred, size.width - 2 * outerPadding))
     }
+
+    private var outerPadding: CGFloat { isCompact ? 16 : 24 }
 
     private func card(width: CGFloat) -> some View {
         VStack(spacing: 28) {
@@ -42,26 +63,32 @@ struct StartScreenView: View {
             VStack(alignment: .leading, spacing: 8) {
                 sectionLabel("Choose an image")
                 carousel
-                    .frame(height: 174)
+                    .frame(height: isCompact ? 144 : 174)
                     .frame(maxWidth: .infinity)
                     .background(Color.white.opacity(0.07),
                                 in: RoundedRectangle(cornerRadius: 12, style: .continuous))
             }
 
-            Button {
-                if let selectedImage {
-                    onStart(GameConfig(imageURL: selectedImage, difficulty: difficulty))
+            VStack(spacing: 10) {
+                if let status = statusText {
+                    Text(status)
+                        .font(.system(size: 14))
+                        .foregroundStyle(.white.opacity(0.7))
                 }
-            } label: {
-                Text(selectedImage.flatMap(progress(for:)) == .inProgress ? "Resume" : "Start")
-                    .frame(maxWidth: .infinity)
+                Button {
+                    if let selectedImage {
+                        onStart(GameConfig(imageURL: selectedImage, difficulty: difficulty))
+                    }
+                } label: {
+                    Text(startTitle).frame(maxWidth: .infinity)
+                }
+                .buttonStyle(PrimaryButtonStyle())
+                .disabled(selectedImage == nil)
+                .opacity(selectedImage == nil ? 0.5 : 1)
             }
-            .buttonStyle(PrimaryButtonStyle())
-            .disabled(selectedImage == nil)
-            .opacity(selectedImage == nil ? 0.5 : 1)
         }
-        .padding(.horizontal, 40)
-        .padding(.vertical, 36)
+        .padding(.horizontal, isCompact ? 20 : 40)
+        .padding(.vertical, isCompact ? 24 : 36)
         .frame(width: width)
         .background(Color.black.opacity(0.55), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
         .overlay(
@@ -69,12 +96,23 @@ struct StartScreenView: View {
                 .stroke(Color.white.opacity(0.1), lineWidth: 1)
         )
         .shadow(color: .black.opacity(0.4), radius: 30, y: 20)
-        .padding(24)
-        .task {
-            progress = PuzzleSaveStore.allProgress()
-            selectFirstImageIfNeeded()
-        }
+        .padding(outerPadding)
+        .task { selectFirstImageIfNeeded() }
         .onChange(of: library.availableImages) { selectFirstImageIfNeeded() }
+    }
+
+    private var startTitle: String {
+        guard let saved = summary(for: difficulty) else { return "Start" }
+        return saved.isCompleted ? "View" : "Resume"
+    }
+
+    private var statusText: String? {
+        guard let saved = summary(for: difficulty) else { return nil }
+        if saved.isCompleted {
+            let best = saved.bestTime ?? saved.elapsed
+            return "Completed in \(formatTime(saved.elapsed))" + (best < saved.elapsed ? " · best \(formatTime(best))" : "")
+        }
+        return "In progress · \(formatTime(saved.elapsed))"
     }
 
     @ViewBuilder
@@ -118,11 +156,16 @@ struct StartScreenView: View {
             selectedImage = url
         } label: {
             CachedThumbnail(url: url, isCached: library.cached.contains(url))
-            .frame(width: 200, height: 150)
+            .frame(width: isCompact ? 160 : 200, height: isCompact ? 120 : 150)
             .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-            .overlay(alignment: .bottomLeading) {
-                if let status = progress(for: url) {
-                    progressBadge(status).padding(8)
+            .overlay(alignment: .topTrailing) {
+                if let saved = store.summary(imageURL: url, difficulty: difficulty) {
+                    Image(systemName: saved.isCompleted ? "checkmark.circle.fill" : "circle.lefthalf.filled")
+                        .font(.system(size: 18, weight: .semibold))
+                        .foregroundStyle(.white, Color.puzzleAccent)
+                        .padding(6)
+                        .shadow(color: .black.opacity(0.5), radius: 3)
+                        .accessibilityHidden(true)
                 }
             }
             .overlay(
@@ -132,42 +175,30 @@ struct StartScreenView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("Image \(index + 1) of \(total)")
-        .accessibilityValue(progress(for: url).map(progressTitle) ?? "")
+        .accessibilityLabel(thumbnailLabel(url, index: index, total: total))
         .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 
-    /// Progress of `url` at the selected difficulty.
-    private func progress(for url: URL) -> PuzzleProgress? {
-        progress[PuzzleSaveStore.key(imageURL: url, difficulty: difficulty)]
+    private func thumbnailLabel(_ url: URL, index: Int, total: Int) -> String {
+        let base = "Image \(index + 1) of \(total)"
+        guard let saved = store.summary(imageURL: url, difficulty: difficulty) else { return base }
+        return base + (saved.isCompleted ? ", completed" : ", in progress")
+    }
+
+    /// Saved progress of `url` at the selected difficulty.
+    private func progress(for url: URL) -> SavedPuzzle.Summary? {
+        store.summary(imageURL: url, difficulty: difficulty)
     }
 
     /// In-progress paintings first, then never played, then solved; otherwise in list order.
     private func sortedByProgress(_ images: [URL]) -> [URL] {
         func rank(_ url: URL) -> Int {
-            switch progress(for: url) {
-            case .inProgress: return 0
-            case nil: return 1
-            case .solved: return 2
-            }
+            guard let saved = progress(for: url) else { return 1 }
+            return saved.isCompleted ? 2 : 0
         }
         return images.enumerated()
             .sorted { (rank($0.element), $0.offset) < (rank($1.element), $1.offset) }
             .map(\.element)
-    }
-
-    private func progressTitle(_ status: PuzzleProgress) -> String {
-        status == .solved ? "Solved" : "In progress"
-    }
-
-    private func progressBadge(_ status: PuzzleProgress) -> some View {
-        Label(progressTitle(status),
-              systemImage: status == .solved ? "checkmark.circle.fill" : "hourglass")
-            .font(.system(size: 12, weight: .semibold))
-            .foregroundStyle(status == .solved ? Color.green : Color.white)
-            .padding(.horizontal, 8)
-            .padding(.vertical, 4)
-            .background(Color.black.opacity(0.7), in: Capsule())
     }
 
     /// Select the first painting once the list is known, or again if the selected one went away.
@@ -188,9 +219,15 @@ struct StartScreenView: View {
                     VStack(spacing: 2) {
                         Text(d.title)
                             .font(.system(size: 16, weight: isSelected ? .bold : .medium))
-                        Text("\(d.pieceCount) pcs")
-                            .font(.system(size: 12))
-                            .opacity(0.6)
+                        HStack(spacing: 3) {
+                            if let saved = summary(for: d) {
+                                Image(systemName: saved.isCompleted ? "checkmark.circle.fill" : "circle.lefthalf.filled")
+                                    .accessibilityLabel(saved.isCompleted ? "Completed" : "In progress")
+                            }
+                            Text("\(d.pieceCount) pcs")
+                        }
+                        .font(.system(size: 12))
+                        .opacity(0.6)
                     }
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 10)

@@ -33,6 +33,8 @@ final class PuzzleGame {
     var pan: CGPoint = .zero
     private(set) var isPaused = false
     private(set) var elapsed = 0
+    /// Fastest finishing time for this puzzle, from earlier plays (any device).
+    private(set) var bestTime: Int?
     var showOriginal = false
     var multiSelectMode = false
     /// Changed to rebuild the board's touch surface, which resets its gesture recognizers.
@@ -55,8 +57,11 @@ final class PuzzleGame {
     @ObservationIgnored private var dragMoved = false
     @ObservationIgnored private var pinchStart: (zoom: CGFloat, pan: CGPoint)?
     @ObservationIgnored private var twistStart: (id: String?, rotation: Double)?
-    /// Whether this board is worth saving: it was resumed, or the player has moved a piece.
-    @ObservationIgnored private var hasProgress = false
+    @ObservationIgnored private let store = GameStore.shared
+    /// Board changed (or time passed on a saved game) since the last save.
+    @ObservationIgnored private var isDirty = false
+    /// A save exists for this puzzle, so elapsed time is worth saving too.
+    @ObservationIgnored private var hasSave = false
     /// Kinds of bad gesture value already logged, so a broken gesture doesn't flood the log.
     @ObservationIgnored private var reportedRejections: Set<String> = []
 
@@ -83,68 +88,76 @@ final class PuzzleGame {
         guard loadTask == nil, boardSize.width > 0, boardSize.height > 0 else { return }
         self.boardSize = boardSize
         self.displayScale = displayScale
+        begin(fresh: false)
+    }
+
+    /// Starts this puzzle over with a new shuffle (keeps the best time).
+    func playAgain() {
+        loadTask?.cancel()
+        loadTask = nil
+        cancelGestures()
+        dragMode = nil
+        state = nil
+        sprites = [:]
+        renderer = nil
+        elapsed = 0
+        isPaused = false
+        showOriginal = false
+        resetZoom()
+        begin(fresh: true)
+    }
+
+    /// Loads the painting and either resumes the saved game or deals a new one.
+    private func begin(fresh: Bool) {
         phase = .loading
+        isDirty = false
 
         let url = config.imageURL
-        let saved = PuzzleSaveStore.load(for: config)
+        let pieceCount = config.pieceCount
+        let boardSize = self.boardSize
+        let key = SavedPuzzle.key(for: config)
+        let cachedImage = fresh ? originalImage : nil
+        // Render a bit above screen resolution so pieces stay crisp when zoomed in.
+        let pixelScale = min(3, max(1, displayScale) * 1.5)
+
+        // Look for a saved game (locally and in Game Center) while the image downloads.
+        let savedTask: Task<SavedPuzzle?, Never> = Task { @MainActor in
+            if fresh { return nil }
+            return await GameStore.shared.load(key: key)
+        }
 
         loadTask = Task { [weak self] in
             do {
-                let data = try await ImageLibrary.shared.imageData(for: url)
-                guard let image = UIImage(data: data), image.size.width > 0, image.size.height > 0 else {
-                    throw URLError(.cannotDecodeContentData)
+                let image: UIImage
+                if let cachedImage {
+                    image = cachedImage
+                } else {
+                    let data = try await ImageLibrary.shared.imageData(for: url)
+                    guard let decoded = UIImage(data: data), decoded.size.width > 0, decoded.size.height > 0 else {
+                        throw URLError(.cannotDecodeContentData)
+                    }
+                    image = decoded
                 }
-                await self?.showBoard(image: image, saved: saved)
+                let saved = await savedTask.value
+
+                let prepared = await Task.detached(priority: .userInitiated) {
+                    Self.prepare(image: image, pieceCount: pieceCount, boardSize: boardSize,
+                                 pixelScale: pixelScale, saved: saved)
+                }.value
+
+                guard let self, !Task.isCancelled else { return }
+                self.originalImage = image
+                self.renderer = prepared.renderer
+                self.sprites = prepared.sprites
+                self.state = prepared.state
+                self.hasSave = prepared.restored
+                self.elapsed = prepared.restored ? (saved?.elapsed ?? 0) : 0
+                self.bestTime = saved?.bestTime ?? self.store.summaries[key]?.bestTime
+                self.phase = .ready
             } catch {
                 guard let self, !Task.isCancelled else { return }
                 self.phase = .failed("Failed to load the painting image. Please check your connection and try again.")
             }
-        }
-    }
-
-    /// Cut `image` into pieces, restoring `saved` when it matches, and show the board.
-    private func showBoard(image: UIImage, saved: SavedPuzzle?) async {
-        let pieceCount = config.pieceCount
-        let boardSize = boardSize
-        // Render a bit above screen resolution so pieces stay crisp when zoomed in.
-        let pixelScale = min(3, max(1, displayScale) * 1.5)
-
-        let prepared = await Task.detached(priority: .userInitiated) {
-            Self.prepare(image: image, pieceCount: pieceCount, boardSize: boardSize,
-                         pixelScale: pixelScale, saved: saved)
-        }.value
-
-        guard !Task.isCancelled else { return }
-        originalImage = image
-        renderer = prepared.renderer
-        sprites = prepared.sprites
-        state = prepared.state
-        hasProgress = prepared.isRestored
-        if prepared.isRestored, let saved {
-            elapsed = saved.elapsed
-            zoom = saved.zoom
-            pan = saved.pan
-        }
-        phase = .ready
-    }
-
-    /// Start the same painting over with a freshly shuffled board.
-    func reset() {
-        guard let image = originalImage else { return }
-        PuzzleSaveStore.delete(for: config)
-        loadTask?.cancel()
-        state = nil
-        sprites = [:]
-        renderer = nil
-        hasProgress = false
-        elapsed = 0
-        isPaused = false
-        showOriginal = false
-        multiSelectMode = false
-        resetZoom()
-        phase = .loading
-        loadTask = Task { [weak self] in
-            await self?.showBoard(image: image, saved: nil)
         }
     }
 
@@ -154,7 +167,9 @@ final class PuzzleGame {
         start(boardSize: boardSize, displayScale: displayScale)
     }
 
-    func cancel() {
+    /// Saves progress and stops loading. Call when leaving the puzzle.
+    func close() {
+        save(uploadNow: true)
         loadTask?.cancel()
     }
 
@@ -162,7 +177,8 @@ final class PuzzleGame {
         let state: PuzzleState
         let renderer: SpriteRenderer
         let sprites: [String: EntitySprite]
-        let isRestored: Bool
+        /// True if `state` came from a saved game.
+        let restored: Bool
     }
 
     nonisolated private static func prepare(
@@ -170,15 +186,18 @@ final class PuzzleGame {
     ) -> Prepared {
         let layout = PuzzleGenerator.makeLayout(imageSize: image.size, pieceCount: pieceCount,
                                                 edges: saved?.edges)
-        let restored = saved.flatMap { PuzzleState(layout: layout, restoring: $0) }
-        let state = restored ?? PuzzleState(layout: layout, boardSize: boardSize)
+        var restoredState: PuzzleState?
+        if let saved, saved.rows == layout.rows, saved.cols == layout.cols, saved.edges == layout.edges {
+            restoredState = PuzzleState(layout: layout, boardSize: boardSize, restoring: saved.entities)
+        }
+        let state = restoredState ?? PuzzleState(layout: layout, boardSize: boardSize)
         let renderer = SpriteRenderer(image: image, layout: layout,
                                       scale: state.scale, pixelScale: pixelScale)
         var sprites: [String: EntitySprite] = [:]
         for entity in state.entities {
             sprites[entity.id] = renderer.sprite(for: entity)
         }
-        return Prepared(state: state, renderer: renderer, sprites: sprites, isRestored: restored != nil)
+        return Prepared(state: state, renderer: renderer, sprites: sprites, restored: restoredState != nil)
     }
 
     /// Render sprites for newly merged groups and drop sprites of entities that no longer exist.
@@ -200,16 +219,36 @@ final class PuzzleGame {
 
     // MARK: - Saving
 
-    /// Save the board so it can be resumed later. Untouched new boards aren't saved.
-    func saveProgress() {
-        guard phase == .ready, hasProgress else { return }
+    /// Call after the player changes the board.
+    private func boardChanged() {
+        isDirty = true
+        save(uploadNow: isCompleted)
+    }
+
+    /// Saves progress if anything changed. Routine saves are uploaded to Game
+    /// Center after a short delay; pass `uploadNow` when leaving or pausing.
+    func save(uploadNow: Bool) {
+        guard phase == .ready, isDirty, boardSize.width > 0 else { return }
         repairNonFiniteValues()
         guard let state else { return }
-        PuzzleSaveStore.save(
-            SavedPuzzle(edges: state.layout.edges, scale: state.scale, entities: state.savedEntities,
-                        elapsed: elapsed, zoom: zoom, pan: pan, isCompleted: state.isCompleted),
-            for: config
+        if state.isCompleted {
+            bestTime = min(bestTime ?? elapsed, elapsed)
+        }
+        let puzzle = SavedPuzzle(
+            image: config.imageURL.absoluteString,
+            difficulty: config.difficulty,
+            rows: state.layout.rows,
+            cols: state.layout.cols,
+            edges: state.layout.edges,
+            entities: state.savedEntities(boardSize: boardSize),
+            elapsed: elapsed,
+            isCompleted: state.isCompleted,
+            bestTime: bestTime,
+            savedAt: Date()
         )
+        store.save(puzzle, uploadNow: uploadNow || state.isCompleted)
+        isDirty = false
+        hasSave = true
     }
 
     /// NaN or infinite values can't be encoded, so one would make every later save
@@ -235,15 +274,13 @@ final class PuzzleGame {
         return isValid
     }
 
-    private func boardChanged() {
-        hasProgress = true
-        saveProgress()
-    }
-
     // MARK: - Timer / pause
 
     func tick() {
-        if isPlaying { elapsed += 1 }
+        if isPlaying {
+            elapsed += 1
+            if hasSave { isDirty = true }
+        }
     }
 
     func togglePause() {
@@ -251,6 +288,7 @@ final class PuzzleGame {
         isPaused.toggle()
         if isPaused {
             cancelGestures()
+            save(uploadNow: true)
         } else {
             resetGestures()
         }
@@ -267,11 +305,13 @@ final class PuzzleGame {
         gestureSurfaceID += 1
     }
 
+    /// Pauses and saves, e.g. when the app leaves the foreground.
     func pauseIfPlaying() {
         if isPlaying {
             isPaused = true
             cancelGestures()
         }
+        save(uploadNow: true)
     }
 
     private func cancelGestures() {
@@ -405,11 +445,12 @@ final class PuzzleGame {
             } else if let st = state, st.selectedIDs.count > 1, st.selectedIDs.contains(id) {
                 state?.trySnapSelected()
                 refreshSprites()
+                if dragMoved { boardChanged() }
             } else {
                 state?.trySnap(id)
                 refreshSprites()
+                if dragMoved { boardChanged() }
             }
-            if dragMoved { boardChanged() }
 
         case .rotate(let id, _, _):
             finishRotation(id, snapToRightAngle: true)
