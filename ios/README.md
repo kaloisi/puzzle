@@ -49,7 +49,10 @@ Actions*:
 | `APP_STORE_CONNECT_ISSUER_ID` | The issuer ID shown above the list of keys |
 | `APP_STORE_CONNECT_PRIVATE_KEY` | Everything in the `.p8` file, including the BEGIN and END lines |
 
-The key must have the **Admin** role, which Apple requires for cloud signing.
+The key must be a Team Key with the **Admin** role, because each run creates its own
+distribution certificate and App Store profile (named "GitHub Actions JigsawPuzzle").
+The next run revokes and replaces them. Other certificates are left alone, and
+builds that are already uploaded are not affected.
 
 ## Features (same as the web version)
 
