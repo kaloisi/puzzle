@@ -36,8 +36,6 @@ The app is in App Store Connect as "The Dali Puzzle" (bundle ID
 build number. A build shows up in TestFlight after Apple finishes processing
 it, usually in 5–15 minutes.
 
-### From GitHub Actions
-
 The **TestFlight** workflow (`.github/workflows/testflight.yml`) uploads a build
 on every push to `main` that changes the iOS app. To upload one by hand, use
 *Actions → TestFlight → Run workflow* on `main`.
@@ -52,15 +50,6 @@ Actions*:
 | `APP_STORE_CONNECT_PRIVATE_KEY` | Everything in the `.p8` file, including the BEGIN and END lines |
 
 The key must have the **Admin** role, which Apple requires for cloud signing.
-
-### From a Mac
-
-```bash
-ios/testflight.sh
-```
-
-This uses the key ID and issuer ID in `testflight.sh`, and reads the key from
-`~/.appstoreconnect/private_keys/AuthKey_HX3DH8GP6X.p8`.
 
 ## Features (same as the web version)
 
