@@ -1,19 +1,19 @@
 #!/bin/sh
 # Archive the app and upload it to App Store Connect for TestFlight.
+# Run by GitHub Actions (.github/workflows/testflight.yml), which sets
+# ASC_KEY_ID, ASC_ISSUER_ID and ASC_KEY_PATH from the repository secrets.
 # App Store Connect assigns the next build number during upload.
-# Signs in with an App Store Connect API key (Admin role), so no Apple ID is
-# needed in Xcode. Override with ASC_KEY_ID, ASC_ISSUER_ID and ASC_KEY_PATH.
 #
-# With CI=true (set by GitHub Actions) the archive is signed ad hoc, and only
-# the export uses Apple's cloud-managed distribution certificate. Otherwise
-# every fresh runner would register another development certificate.
+# The archive is signed ad hoc, and only the export uses Apple's cloud-managed
+# distribution certificate. Otherwise every fresh runner would register another
+# development certificate.
 #
 # ARCHIVE_ONLY=1 stops before anything that needs the API key.
 set -e
 cd "$(dirname "$0")"
-: "${ASC_KEY_ID:=HX3DH8GP6X}"
-: "${ASC_KEY_PATH:=$HOME/.appstoreconnect/private_keys/AuthKey_$ASC_KEY_ID.p8}"
-: "${ASC_ISSUER_ID:=febb9004-c735-4233-874c-44ed29ab7c7d}"
+if [ -z "$ARCHIVE_ONLY" ]; then
+  : "${ASC_KEY_ID:?is not set}" "${ASC_ISSUER_ID:?is not set}" "${ASC_KEY_PATH:?is not set}"
+fi
 WORK="${TMPDIR:-/tmp}"
 ARCHIVE="$WORK/JigsawPuzzle.xcarchive"
 EXPORT="$WORK/JigsawPuzzle-export"
@@ -39,29 +39,22 @@ check_entitlements() {
 }
 
 rm -rf "$ARCHIVE" "$EXPORT"
-set -- archive -project JigsawPuzzle.xcodeproj -scheme JigsawPuzzle \
-  -destination 'generic/platform=iOS' -archivePath "$ARCHIVE"
-if [ "$CI" = true ]; then
-  xcodebuild "$@" CODE_SIGNING_ALLOWED=NO
-  # The export takes the entitlements from this signature.
-  APP="$ARCHIVE/Products/Applications/JigsawPuzzle.app"
-  codesign --force --sign - --entitlements "$ENTITLEMENTS" "$APP"
-  check_entitlements "$APP"
-else
-  xcodebuild_auth "$@"
-fi
+xcodebuild archive -project JigsawPuzzle.xcodeproj -scheme JigsawPuzzle \
+  -destination 'generic/platform=iOS' -archivePath "$ARCHIVE" CODE_SIGNING_ALLOWED=NO
+# The export takes the entitlements from this signature.
+APP="$ARCHIVE/Products/Applications/JigsawPuzzle.app"
+codesign --force --sign - --entitlements "$ENTITLEMENTS" "$APP"
+check_entitlements "$APP"
 if [ -n "$ARCHIVE_ONLY" ]; then exit 0; fi
 
-if [ "$CI" = true ]; then
-  # Export a local copy first, to check the final signature before uploading.
-  cp ExportOptions.plist "$WORK/ExportOptions-local.plist"
-  plutil -replace destination -string export "$WORK/ExportOptions-local.plist"
-  xcodebuild_auth -exportArchive -archivePath "$ARCHIVE" \
-    -exportOptionsPlist "$WORK/ExportOptions-local.plist" -exportPath "$EXPORT"
-  unzip -q "$EXPORT"/*.ipa -d "$EXPORT/ipa"
-  check_entitlements "$EXPORT/ipa/Payload/JigsawPuzzle.app"
-  rm -rf "$EXPORT"
-fi
+# Export a local copy first, to check the final signature before uploading.
+cp ExportOptions.plist "$WORK/ExportOptions-local.plist"
+plutil -replace destination -string export "$WORK/ExportOptions-local.plist"
+xcodebuild_auth -exportArchive -archivePath "$ARCHIVE" \
+  -exportOptionsPlist "$WORK/ExportOptions-local.plist" -exportPath "$EXPORT"
+unzip -q "$EXPORT"/*.ipa -d "$EXPORT/ipa"
+check_entitlements "$EXPORT/ipa/Payload/JigsawPuzzle.app"
+rm -rf "$EXPORT"
 
 xcodebuild_auth -exportArchive -archivePath "$ARCHIVE" \
   -exportOptionsPlist ExportOptions.plist -exportPath "$EXPORT"
