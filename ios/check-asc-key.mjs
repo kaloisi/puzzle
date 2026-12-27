@@ -31,10 +31,11 @@ const unsigned = [
 ].join('.')
 const signature = sign('sha256', Buffer.from(unsigned), { key, dsaEncoding: 'ieee-p1363' })
 
-const response = await fetch(
-  `https://api.appstoreconnect.apple.com/v1/apps?filter[bundleId]=${BUNDLE_ID}`,
-  { headers: { Authorization: `Bearer ${unsigned}.${signature.toString('base64url')}` } },
-)
+const get = (path) =>
+  fetch(`https://api.appstoreconnect.apple.com/v1/${path}`, {
+    headers: { Authorization: `Bearer ${unsigned}.${signature.toString('base64url')}` },
+  })
+const response = await get(`apps?filter[bundleId]=${BUNDLE_ID}`)
 const body = await response.json().catch(() => ({}))
 for (const error of body.errors ?? []) {
   console.log(`Apple says: ${error.status} ${error.code}: ${error.title} ${error.detail ?? ''}`)
@@ -50,3 +51,10 @@ if (!body.data?.some((app) => app.attributes?.bundleId === BUNDLE_ID)) {
   fail(`The API key works, but its account has no app with bundle ID ${BUNDLE_ID}. It may belong to another team.`)
 }
 console.log(`Apple accepted the API key, and it can see ${BUNDLE_ID}.`)
+
+// Signing needs more access than reading the app. These don't stop the build,
+// but a 403 here means that the key's role is too low.
+for (const path of ['certificates', 'profiles', 'users']) {
+  const { status } = await get(`${path}?limit=1`)
+  console.log(`Access to ${path}: ${status}`)
+}

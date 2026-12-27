@@ -38,7 +38,22 @@ check_entitlements() {
   echo "Entitlements OK: $1"
 }
 
-rm -rf "$ARCHIVE" "$EXPORT"
+# xcodebuild only prints a summary when an export fails. Show the reason from its
+# own logs, without tokens, email addresses or encoded certificates and profiles,
+# because the workflow logs are public.
+show_export_logs() {
+  find "$WORK" -path '*.xcdistributionlogs/*' -name '*.log' 2>/dev/null | while read -r log; do
+    echo "--- $(basename "$log")"
+    grep -iE 'error|fail|denied|forbidden|unauthori|permission|agreement|status|detail' "$log" |
+      sed -E -e 's/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+/<email>/g' \
+        -e 's/eyJ[A-Za-z0-9._-]+/<token>/g' \
+        -e 's/([Aa]uthorization|[Cc]ookie|[Tt]oken|[Ss]ession-[Ii][Dd]|scnt)("?[ ]*[:=]).*/\1\2 <hidden>/' \
+        -e 's/[A-Za-z0-9+\/=_-]{60,}/<data>/g' |
+      cut -c1-500 | tail -n 60
+  done
+}
+
+rm -rf "$ARCHIVE" "$EXPORT" "$WORK"/*.xcdistributionlogs
 xcodebuild archive -project JigsawPuzzle.xcodeproj -scheme JigsawPuzzle \
   -destination 'generic/platform=iOS' -archivePath "$ARCHIVE" CODE_SIGNING_ALLOWED=NO
 # The export takes the entitlements from this signature.
@@ -46,6 +61,7 @@ APP="$ARCHIVE/Products/Applications/JigsawPuzzle.app"
 codesign --force --sign - --entitlements "$ENTITLEMENTS" "$APP"
 check_entitlements "$APP"
 if [ -n "$ARCHIVE_ONLY" ]; then exit 0; fi
+trap '[ $? = 0 ] || show_export_logs' EXIT
 
 # Export a local copy first, to check the final signature before uploading.
 cp ExportOptions.plist "$WORK/ExportOptions-local.plist"
