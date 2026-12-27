@@ -29,7 +29,12 @@ jobs:
             -destination 'generic/platform=iOS Simulator' \
             CODE_SIGNING_ALLOWED=NO
 
-      # The same archive the TestFlight workflow uploads, without the API key.
+  # The same archive the TestFlight workflow uploads, without the API key.
+  archive:
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v4
+
       - name: Archive for TestFlight (no upload)
         env:
           ARCHIVE_ONLY: 1
