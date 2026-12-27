@@ -1,0 +1,60 @@
+name: TestFlight
+
+# Builds the iOS app and uploads it to TestFlight.
+# Needs the repository secret ASC_API_KEY_P8: the full text of the App Store
+# Connect API key file (AuthKey_XXXXXXXXXX.p8, Admin role). See ios/README.md.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "ios/**"
+      - "!ios/**/*.md"
+      - ".github/workflows/testflight.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Never interrupt an upload that is already running.
+concurrency:
+  group: testflight
+  cancel-in-progress: false
+
+jobs:
+  upload:
+    if: github.ref == 'refs/heads/main'
+    # App Store Connect requires the iOS 26 SDK, which is the default here.
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Show Xcode version
+        run: xcodebuild -version
+
+      - name: Install the App Store Connect API key
+        env:
+          ASC_API_KEY_P8: ${{ secrets.ASC_API_KEY_P8 }}
+        run: |
+          if [ -z "$ASC_API_KEY_P8" ]; then
+            echo "::error::The ASC_API_KEY_P8 repository secret is not set. See ios/README.md."
+            exit 1
+          fi
+          umask 077
+          printf '%s\n' "$ASC_API_KEY_P8" > "$RUNNER_TEMP/AuthKey.p8"
+          if ! openssl pkey -in "$RUNNER_TEMP/AuthKey.p8" -noout; then
+            echo "::error::ASC_API_KEY_P8 is not a valid key. Paste the whole .p8 file, including the BEGIN and END lines."
+            exit 1
+          fi
+
+      - name: Build and upload to TestFlight
+        env:
+          ASC_KEY_PATH: ${{ runner.temp }}/AuthKey.p8
+        run: ios/testflight.sh
+
+      - name: Remove the API key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/AuthKey.p8"

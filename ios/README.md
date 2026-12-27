@@ -32,15 +32,34 @@ xcodebuild build -project ios/JigsawPuzzle.xcodeproj -scheme JigsawPuzzle -desti
 ## TestFlight
 
 The app is in App Store Connect as "The Dali Puzzle" (bundle ID
-`com.kaloisi.JigsawPuzzle`, team `FYJ656JAAY`). To ship a new build:
+`com.kaloisi.JigsawPuzzle`, team `FYJ656JAAY`). App Store Connect assigns the
+build number. A build shows up in TestFlight after Apple finishes processing
+it, usually in 5–15 minutes.
+
+### From GitHub Actions
+
+The **TestFlight** workflow (`.github/workflows/testflight.yml`) uploads a build
+on every push to `main` that changes the iOS app. To upload one by hand, use
+*Actions → TestFlight → Run workflow* on `main`.
+
+It needs one repository secret, added under *Settings → Secrets and variables →
+Actions*:
+
+| Secret | Value |
+| --- | --- |
+| `ASC_API_KEY_P8` | The full text of `AuthKey_HX3DH8GP6X.p8`, including the BEGIN and END lines |
+
+The key must have the **Admin** role, which Apple requires for cloud signing.
+The key ID and issuer ID are in `testflight.sh`; if you change keys, update them there.
+
+### From a Mac
 
 ```bash
 ios/testflight.sh
 ```
 
-It archives the app and uploads it using the Apple ID signed in under
-Xcode → Settings → Accounts. App Store Connect assigns the build number. The
-build shows up in TestFlight after Apple finishes processing it, usually in 5–15 minutes.
+This uses the same API key, read from
+`~/.appstoreconnect/private_keys/AuthKey_HX3DH8GP6X.p8`.
 
 ## Features (same as the web version)
 
