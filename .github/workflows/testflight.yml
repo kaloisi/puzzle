@@ -1,8 +1,9 @@
 name: TestFlight
 
 # Builds the iOS app and uploads it to TestFlight.
-# Needs the repository secret ASC_API_KEY_P8: the full text of the App Store
-# Connect API key file (AuthKey_XXXXXXXXXX.p8, Admin role). See ios/README.md.
+# Needs three repository secrets for an App Store Connect API key with the Admin
+# role: APP_STORE_CONNECT_KEY_ID, APP_STORE_CONNECT_ISSUER_ID and
+# APP_STORE_CONNECT_PRIVATE_KEY. See ios/README.md.
 
 on:
   push:
@@ -37,21 +38,29 @@ jobs:
 
       - name: Install the App Store Connect API key
         env:
-          ASC_API_KEY_P8: ${{ secrets.ASC_API_KEY_P8 }}
+          APP_STORE_CONNECT_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+          APP_STORE_CONNECT_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+          APP_STORE_CONNECT_PRIVATE_KEY: ${{ secrets.APP_STORE_CONNECT_PRIVATE_KEY }}
         run: |
-          if [ -z "$ASC_API_KEY_P8" ]; then
-            echo "::error::The ASC_API_KEY_P8 repository secret is not set. See ios/README.md."
-            exit 1
-          fi
+          missing=0
+          for name in APP_STORE_CONNECT_KEY_ID APP_STORE_CONNECT_ISSUER_ID APP_STORE_CONNECT_PRIVATE_KEY; do
+            if [ -z "${!name}" ]; then
+              echo "::error::The $name repository secret is not set. See ios/README.md."
+              missing=1
+            fi
+          done
+          [ "$missing" = 0 ] || exit 1
           umask 077
-          printf '%s\n' "$ASC_API_KEY_P8" > "$RUNNER_TEMP/AuthKey.p8"
+          printf '%s\n' "$APP_STORE_CONNECT_PRIVATE_KEY" > "$RUNNER_TEMP/AuthKey.p8"
           if ! openssl pkey -in "$RUNNER_TEMP/AuthKey.p8" -noout; then
-            echo "::error::ASC_API_KEY_P8 is not a valid key. Paste the whole .p8 file, including the BEGIN and END lines."
+            echo "::error::APP_STORE_CONNECT_PRIVATE_KEY is not a valid key. Paste the whole .p8 file, including the BEGIN and END lines."
             exit 1
           fi
 
       - name: Build and upload to TestFlight
         env:
+          ASC_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
           ASC_KEY_PATH: ${{ runner.temp }}/AuthKey.p8
         run: ios/testflight.sh
 

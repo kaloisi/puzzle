@@ -42,15 +42,16 @@ The **TestFlight** workflow (`.github/workflows/testflight.yml`) uploads a build
 on every push to `main` that changes the iOS app. To upload one by hand, use
 *Actions → TestFlight → Run workflow* on `main`.
 
-It needs one repository secret, added under *Settings → Secrets and variables →
+It needs three repository secrets, added under *Settings → Secrets and variables →
 Actions*:
 
 | Secret | Value |
 | --- | --- |
-| `ASC_API_KEY_P8` | The full text of `AuthKey_HX3DH8GP6X.p8`, including the BEGIN and END lines |
+| `APP_STORE_CONNECT_KEY_ID` | The key's ID |
+| `APP_STORE_CONNECT_ISSUER_ID` | The issuer ID shown above the list of keys |
+| `APP_STORE_CONNECT_PRIVATE_KEY` | Everything in the `.p8` file, including the BEGIN and END lines |
 
 The key must have the **Admin** role, which Apple requires for cloud signing.
-The key ID and issuer ID are in `testflight.sh`; if you change keys, update them there.
 
 ### From a Mac
 
@@ -58,7 +59,7 @@ The key ID and issuer ID are in `testflight.sh`; if you change keys, update them
 ios/testflight.sh
 ```
 
-This uses the same API key, read from
+This uses the key ID and issuer ID in `testflight.sh`, and reads the key from
 `~/.appstoreconnect/private_keys/AuthKey_HX3DH8GP6X.p8`.
 
 ## Features (same as the web version)
