@@ -39,6 +39,7 @@ final class GameStore {
     @ObservationIgnored private var pendingUploads: [String: Task<Void, Never>] = [:]
     @ObservationIgnored private var isSyncing = false
     private static let syncRecordsKey = "GameCenterSyncRecords"
+    private static let importedLegacySavesKey = "ImportedLegacySaves"
 
     private init() {
         let fm = FileManager.default
@@ -62,6 +63,7 @@ final class GameStore {
             }
         }
         summaries = found
+        importLegacySaves()
     }
 
     // MARK: - Public API
@@ -121,14 +123,34 @@ final class GameStore {
         return SavedPuzzle.decode(data)
     }
 
-    private func writeLocal(_ puzzle: SavedPuzzle) {
-        guard let data = puzzle.encoded() else { return }
+    @discardableResult
+    private func writeLocal(_ puzzle: SavedPuzzle) -> Bool {
+        guard let data = puzzle.encoded() else { return false }
         do {
             try data.write(to: fileURL(for: puzzle.key), options: .atomic)
             summaries[puzzle.key] = puzzle.summary
+            return true
         } catch {
             // Disk full or similar: keep playing; the next save tries again.
+            return false
         }
+    }
+
+    /// Brings back progress saved by versions from before `GameStore`. Each old save
+    /// is imported once; Game Center gets it with the next sync.
+    private func importLegacySaves() {
+        let defaults = UserDefaults.standard
+        guard let index = defaults.dictionary(forKey: LegacySaves.indexKey) else { return }
+        var imported = Set(defaults.stringArray(forKey: Self.importedLegacySavesKey) ?? [])
+        for entry in index.keys where !imported.contains(entry) {
+            guard let old = LegacySaves.load(indexEntry: entry, from: directory,
+                                             screenSize: UIScreen.main.bounds.size) else { continue }
+            if let puzzle = LegacySaves.resolve(old: old, current: readLocal(old.key), now: Date()) {
+                guard writeLocal(puzzle) else { continue }
+            }
+            imported.insert(entry)
+        }
+        defaults.set(Array(imported), forKey: Self.importedLegacySavesKey)
     }
 
     private func saveSyncRecords() {
