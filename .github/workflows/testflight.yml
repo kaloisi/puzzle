@@ -26,7 +26,8 @@ jobs:
   upload:
     if: github.ref == 'refs/heads/main'
     # App Store Connect requires the iOS 26 SDK, which is the default here.
-    runs-on: macos-26
+    # Intel, because GitHub often has no Apple silicon Macs free. Same Xcode.
+    runs-on: macos-26-intel
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
