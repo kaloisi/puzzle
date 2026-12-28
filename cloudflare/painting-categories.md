@@ -1,6 +1,6 @@
 # Painting categories
 
-310 paintings, 76 painters, 13 types. The same data for the apps is in `painting-categories.json`.
+310 paintings, 76 painters, 13 types. The apps get them from the database, which `painting-categories.sql` fills.
 
 | Type | Paintings |
 | --- | --- |
