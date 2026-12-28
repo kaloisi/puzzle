@@ -23,6 +23,8 @@ final class ImageLibrary {
     private(set) var cached: Set<URL> = []
     /// Whether the last check of the image service failed.
     private(set) var isOffline = false
+    /// Whether `images` and `labels` came from the image service since launch.
+    private(set) var isListCurrent = false
 
     @ObservationIgnored private var downloads: [URL: Task<Data, Error>] = [:]
     @ObservationIgnored private var isRefreshing = false
@@ -55,8 +57,10 @@ final class ImageLibrary {
             labels = Dictionary(rows.map { ($0.url, $0.labels) }, uniquingKeysWith: { first, _ in first })
             images = list
             isOffline = false
+            isListCurrent = true
             ImageCache.saveList(list)
             ImageCache.saveLabels(labels)
+            AchievementReporter.shared.update()
         } catch {
             isOffline = true
             return

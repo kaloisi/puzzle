@@ -72,6 +72,14 @@ final class GameStore {
         summaries[SavedPuzzle.key(imageURL: imageURL, difficulty: difficulty)]
     }
 
+    /// Whether the painting was ever completed, on any difficulty. Replaying it doesn't undo that.
+    func isFinished(imageURL: URL) -> Bool {
+        Difficulty.allCases.contains {
+            guard let saved = summary(imageURL: imageURL, difficulty: $0) else { return false }
+            return saved.isCompleted || saved.bestTime != nil
+        }
+    }
+
     /// Signs in to Game Center. Call once at launch. If the player still needs to
     /// sign in, Game Center's own sign-in screen is presented.
     func authenticate() {
@@ -83,8 +91,10 @@ final class GameStore {
                     return
                 }
                 store.isGameCenterEnabled = GKLocalPlayer.local.isAuthenticated
+                AchievementReporter.shared.playerChanged()
                 if store.isGameCenterEnabled {
                     await store.syncAll()
+                    AchievementReporter.shared.update()
                 }
             }
         }
@@ -110,6 +120,7 @@ final class GameStore {
         }
         writeLocal(puzzle)
         scheduleUpload(puzzle.key, delay: uploadNow ? .zero : Self.uploadDelay)
+        if puzzle.isCompleted { AchievementReporter.shared.update() }
     }
 
     // MARK: - Local files

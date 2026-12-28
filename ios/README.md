@@ -58,7 +58,7 @@ The key must have the **Admin** role, which Apple requires for cloud signing.
 - Paintings listed by the same image service as the web app
   (`https://puzzle.white-hat-de0d.workers.dev/all`).
 - Painter and type menus above the carousel (iOS only) that filter it. Each menu
-  lists only choices that have paintings with the other filter applied. The
+  lists only choices that have more than one painting with the other filter applied. The
   categories come from the same list and are stored for offline use.
 - Classic tab/blank jigsaw pieces scattered and randomly rotated in 15° steps.
 - Pieces snap together (within 20 pt and 15°) into groups, with chain reactions.
@@ -90,6 +90,23 @@ piece positions, rotations, joined groups, the timer and your best time.
 
 Game Center saved games are stored in the player's iCloud, so they need
 iCloud Drive to be turned on for the device.
+
+## Achievements
+
+Every category (painter or type) with 3 or more paintings has a Game Center
+achievement. It fills up as paintings are finished, on any difficulty, and is
+completed when all of them are. Paintings finished earlier count too.
+
+The app works out the progress from the painting list
+(`Model/CategoryAchievement.swift`). The achievements themselves are created in
+App Store Connect by the **Game Center** workflow
+(`.github/workflows/game-center.yml`, `game-center/sync-achievements.mjs`), using
+the same secrets as TestFlight. On `main` it adds what is missing; on a branch it
+only shows it. When another category reaches 3 paintings, add its picture
+(512 × 512 JPEG) to `game-center/images` and merge, or run the workflow by hand.
+
+Before the first App Store release with achievements, add them to the app version
+under *Game Center* in App Store Connect.
 
 ## iPhone
 
