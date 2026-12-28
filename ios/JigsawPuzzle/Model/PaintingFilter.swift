@@ -48,14 +48,14 @@ struct PaintingFilter: Equatable, Sendable {
         isActive ? images.filter { matches(labels[$0]) } : images
     }
 
-    /// Painters to choose from, by name. Only those with paintings of the chosen type,
-    /// so no choice leads to an empty list.
+    /// Painters to choose from, by name. Only those with more than one painting of the
+    /// chosen type.
     func painterOptions(in images: [URL], labels: [URL: PaintingLabels]) -> [Option] {
         Self.options(PaintingFilter(type: type).apply(to: images, labels: labels).map { labels[$0]?.painter },
                      selected: painter)
     }
 
-    /// Types to choose from, by name. Only those the chosen painter has paintings of.
+    /// Types to choose from, by name. Only those with more than one painting by the chosen painter.
     func typeOptions(in images: [URL], labels: [URL: PaintingLabels]) -> [Option] {
         Self.options(PaintingFilter(painter: painter).apply(to: images, labels: labels).map { labels[$0]?.type },
                      selected: type)
@@ -64,7 +64,8 @@ struct PaintingFilter: Equatable, Sendable {
     private static func options(_ names: [String?], selected: String?) -> [Option] {
         var counts: [String: Int] = [:]
         for case let name? in names { counts[name, default: 0] += 1 }
-        // Keep the current choice listed even if its paintings went away (offline).
+        // A single painting is not worth filtering for. The current choice stays listed.
+        counts = counts.filter { $0.value > 1 || $0.key == selected }
         if let selected, counts[selected] == nil { counts[selected] = 0 }
         return counts.map { Option(name: $0.key, count: $0.value) }
             .sorted { $0.name.compare($1.name, options: [.caseInsensitive, .diacriticInsensitive]) == .orderedAscending }
