@@ -153,6 +153,12 @@ final class PuzzleGame {
                 self.hasSave = prepared.restored
                 self.elapsed = prepared.restored ? (saved?.elapsed ?? 0) : 0
                 self.bestTime = saved?.bestTime ?? self.store.summaries[key]?.bestTime
+                // Pieces can be outside the screen; start zoomed out far enough to see them.
+                if prepared.restored, !prepared.state.isCompleted,
+                   let view = prepared.state.viewFitting(boardSize: boardSize, minZoom: Self.minZoom) {
+                    self.zoom = view.zoom
+                    self.pan = view.pan
+                }
                 self.phase = .ready
             } catch {
                 guard let self, !Task.isCancelled else { return }
@@ -188,7 +194,8 @@ final class PuzzleGame {
                                                 edges: saved?.edges)
         var restoredState: PuzzleState?
         if let saved, saved.rows == layout.rows, saved.cols == layout.cols, saved.edges == layout.edges {
-            restoredState = PuzzleState(layout: layout, boardSize: boardSize, restoring: saved.entities)
+            restoredState = PuzzleState(layout: layout, boardSize: boardSize, restoring: saved.entities,
+                                        savedBoard: saved.board.map { CGSize(width: $0.width, height: $0.height) })
         }
         let state = restoredState ?? PuzzleState(layout: layout, boardSize: boardSize)
         let renderer = SpriteRenderer(image: image, layout: layout,
@@ -244,7 +251,8 @@ final class PuzzleGame {
             elapsed: elapsed,
             isCompleted: state.isCompleted,
             bestTime: bestTime,
-            savedAt: Date()
+            savedAt: Date(),
+            board: SavedBoardSize(width: Double(boardSize.width), height: Double(boardSize.height))
         )
         store.save(puzzle, uploadNow: uploadNow || state.isCompleted)
         isDirty = false

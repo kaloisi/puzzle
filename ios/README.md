@@ -76,8 +76,9 @@ piece positions, rotations, joined groups, the timer and your best time.
 - When the player is signed in to Game Center, saves are also stored as
   **Game Center saved games** (`GKSavedGame`, one per puzzle, named
   `puzzle-<hash of the image URL>-<difficulty>`). That lets you start a puzzle on an iPad
-  and finish it on an iPhone. Piece positions are stored relative to the board
-  size, so they fit either screen.
+  and finish it on an iPhone. Pieces come back exactly where they were. On a
+  screen of another size or orientation the whole arrangement is scaled to it, and
+  the view starts zoomed out if some pieces are outside the screen.
 - Routine saves (after each move) upload after 10 seconds; pausing, leaving a
   puzzle, finishing it or sending the app to the background uploads right away.
 - At launch, and when a puzzle opens (waiting at most 6 seconds), local saves

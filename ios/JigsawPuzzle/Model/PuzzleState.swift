@@ -52,12 +52,19 @@ struct PuzzleState: @unchecked Sendable {
         nextZ = total
     }
 
-    /// Rebuild a board from a saved game. Positions are stored as fractions of
-    /// the board size, so a game saved on an iPad can be resumed on an iPhone.
+    /// Rebuild a board from a saved game. On a board of another size than
+    /// `savedBoard` (another device, or the screen was turned) the whole arrangement
+    /// is scaled together with the pieces and centered, so they keep their places
+    /// relative to each other. Pieces can lie outside the board; see `viewFitting`.
     /// Returns nil if the saved pieces do not match the layout.
-    init?(layout: PuzzleLayout, boardSize: CGSize, restoring saved: [SavedEntity]) {
+    init?(layout: PuzzleLayout, boardSize: CGSize, restoring saved: [SavedEntity], savedBoard: CGSize? = nil) {
         self.layout = layout
         scale = Self.scale(for: layout.imageSize, boardSize: boardSize)
+
+        // Saves without a board size are read as if made on this one.
+        var from = boardSize
+        if let savedBoard, savedBoard.width > 0, savedBoard.height > 0 { from = savedBoard }
+        let resize = scale / Self.scale(for: layout.imageSize, boardSize: from)
 
         var seen = Set<Int>()
         var restored: [PuzzleEntity] = []
@@ -69,13 +76,13 @@ struct PuzzleState: @unchecked Sendable {
                 guard pid >= 0, pid < layout.pieces.count, seen.insert(pid).inserted else { return nil }
                 sum = sum + layout.pieces[pid].centroid
             }
-            let x = min(1, max(0, item.x))
-            let y = min(1, max(0, item.y))
+            let fromCenter = CGPoint(x: (CGFloat(item.x) - 0.5) * from.width,
+                                     y: (CGFloat(item.y) - 0.5) * from.height)
             restored.append(PuzzleEntity(
                 id: item.pieces.count == 1 ? "piece-\(item.pieces[0])" : "group-\(UUID().uuidString)",
                 pieceIDs: item.pieces,
                 centroid: sum / CGFloat(item.pieces.count),
-                position: CGPoint(x: CGFloat(x) * boardSize.width, y: CGFloat(y) * boardSize.height),
+                position: CGPoint(x: boardSize.width / 2, y: boardSize.height / 2) + fromCenter * resize,
                 rotation: normalizedDegrees(item.rotation),
                 zIndex: index
             ))
@@ -102,6 +109,30 @@ struct PuzzleState: @unchecked Sendable {
                         y: Double(e.position.y / h),
                         rotation: e.rotation)
         }
+    }
+
+    /// Zoom and pan that show every piece, or nil if none is centered outside the
+    /// board, so that the normal view will do.
+    func viewFitting(boardSize: CGSize, minZoom: CGFloat) -> (zoom: CGFloat, pan: CGPoint)? {
+        let board = CGRect(origin: .zero, size: boardSize)
+        guard entities.contains(where: { !board.contains($0.position) }) else { return nil }
+
+        var minX = board.minX, minY = board.minY, maxX = board.maxX, maxY = board.maxY
+        for entity in entities {
+            for pid in entity.pieceIDs {
+                let piece = layout.pieces[pid]
+                let center = entity.position
+                    + ((piece.centroid - entity.centroid) * scale).rotated(byDegrees: entity.rotation)
+                let radius = hypot(piece.bounds.width, piece.bounds.height) / 2 * scale
+                minX = min(minX, center.x - radius)
+                minY = min(minY, center.y - radius)
+                maxX = max(maxX, center.x + radius)
+                maxY = max(maxY, center.y + radius)
+            }
+        }
+        let zoom = max(minZoom, min(boardSize.width / (maxX - minX), boardSize.height / (maxY - minY)))
+        let middle = CGPoint(x: (minX + maxX) / 2, y: (minY + maxY) / 2)
+        return (zoom, CGPoint(x: boardSize.width / 2, y: boardSize.height / 2) - middle * zoom)
     }
 
     // MARK: - Queries
