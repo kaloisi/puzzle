@@ -5,7 +5,7 @@ import Foundation
 struct CategoryAchievement: Equatable, Sendable {
     /// Categories with fewer paintings have no achievement.
     /// Same rule as `MINIMUM_PAINTINGS` in `game-center/sync-achievements.mjs`.
-    static let minimumPaintings = 6
+    static let minimumPaintings = 3
     private static let idPrefix = "com.kaloisi.JigsawPuzzle"
 
     let id: String

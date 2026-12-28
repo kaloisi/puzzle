@@ -1,5 +1,5 @@
 // Creates the Game Center achievements in App Store Connect: one for every
-// category (painter or type) with more than 5 paintings in the image service.
+// category (painter or type) with 3 or more paintings in the image service.
 // Safe to run again: it only adds what is missing and never edits or deletes.
 //
 //   node sync-achievements.mjs           shows what is missing, changes nothing
@@ -14,7 +14,7 @@ const BUNDLE_ID = 'com.kaloisi.JigsawPuzzle'
 const CATEGORIES_URL = 'https://puzzle.white-hat-de0d.workers.dev/categories'
 const API = process.env.ASC_API ?? 'https://api.appstoreconnect.apple.com'
 // Same rule as CategoryAchievement.minimumPaintings in the app.
-const MINIMUM_PAINTINGS = 6
+const MINIMUM_PAINTINGS = 3
 // Game Center allows 1000 points per app.
 const MAXIMUM_POINTS = 1000
 
@@ -29,7 +29,7 @@ export function achievementFor({ kind, name, count }) {
     name,
     before: `Complete ${phrase}.`,
     after: `You completed ${phrase}.`,
-    points: count >= 50 ? 100 : count >= 20 ? 50 : 25,
+    points: count >= 50 ? 100 : count >= 20 ? 50 : count >= 6 ? 25 : 10,
     image: new URL(`images/${kind}_${slug(name)}.jpg`, import.meta.url),
   }
 }
