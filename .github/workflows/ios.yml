@@ -1,18 +1,24 @@
 name: iOS build
 
+# Runs once per change, on its branch. After a merge the TestFlight workflow
+# builds main.
 on:
   push:
+    branches-ignore: [main]
     paths:
       - "ios/**"
       - ".github/workflows/ios.yml"
-  pull_request:
-    paths:
-      - "ios/**"
-      - ".github/workflows/ios.yml"
+  workflow_dispatch:
+
+# A newer push replaces a build that is still waiting or running.
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   build:
-    runs-on: macos-26
+    # Intel, because GitHub often has no Apple silicon Macs free. Same Xcode.
+    runs-on: macos-26-intel
     steps:
       - uses: actions/checkout@v4
 
@@ -31,7 +37,7 @@ jobs:
 
   # The same archive the TestFlight workflow uploads, without the API key.
   archive:
-    runs-on: macos-26
+    runs-on: macos-26-intel
     steps:
       - uses: actions/checkout@v4
 

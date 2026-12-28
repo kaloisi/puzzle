@@ -17,6 +17,8 @@ final class ImageLibrary {
 
     /// Every painting from the image service, or the last list it returned when offline.
     private(set) var images: [URL]?
+    /// Painter and type of each painting, for the start screen filters.
+    private(set) var labels: [URL: PaintingLabels] = [:]
     /// Paintings with a local copy.
     private(set) var cached: Set<URL> = []
     /// Whether the last check of the image service failed.
@@ -27,6 +29,7 @@ final class ImageLibrary {
 
     private init() {
         images = ImageCache.loadList()
+        labels = ImageCache.loadLabels()
         cached = Set((images ?? []).filter(ImageCache.contains))
     }
 
@@ -47,10 +50,13 @@ final class ImageLibrary {
             if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
                 throw URLError(.badServerResponse)
             }
-            let list = try JSONDecoder().decode([ImageRow].self, from: data).map(\.url)
+            let rows = try JSONDecoder().decode([PaintingRow].self, from: data)
+            let list = rows.map(\.url)
+            labels = Dictionary(rows.map { ($0.url, $0.labels) }, uniquingKeysWith: { first, _ in first })
             images = list
             isOffline = false
             ImageCache.saveList(list)
+            ImageCache.saveLabels(labels)
         } catch {
             isOffline = true
             return
@@ -99,10 +105,6 @@ final class ImageLibrary {
             }
         }
     }
-
-    private struct ImageRow: Decodable {
-        let url: URL
-    }
 }
 
 /// Files behind `ImageLibrary`: the painting list, each painting's image and a
@@ -116,6 +118,7 @@ enum ImageCache {
     }
 
     private static var listURL: URL { directory.appending(path: "list.json") }
+    private static var labelsURL: URL { directory.appending(path: "labels.json") }
 
     static func loadList() -> [URL]? {
         guard let data = try? Data(contentsOf: listURL) else { return nil }
@@ -125,6 +128,16 @@ enum ImageCache {
     static func saveList(_ list: [URL]) {
         try? prepareDirectory()
         try? JSONEncoder().encode(list).write(to: listURL, options: .atomic)
+    }
+
+    static func loadLabels() -> [URL: PaintingLabels] {
+        guard let data = try? Data(contentsOf: labelsURL) else { return [:] }
+        return (try? JSONDecoder().decode([URL: PaintingLabels].self, from: data)) ?? [:]
+    }
+
+    static func saveLabels(_ labels: [URL: PaintingLabels]) {
+        try? prepareDirectory()
+        try? JSONEncoder().encode(labels).write(to: labelsURL, options: .atomic)
     }
 
     static func contains(_ url: URL) -> Bool {

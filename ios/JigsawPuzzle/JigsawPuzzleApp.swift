@@ -11,6 +11,8 @@ struct JigsawPuzzleApp: App {
 
 struct RootView: View {
     @State private var config: GameConfig?
+    /// Kept here so the filters are still set after leaving a puzzle.
+    @State private var filter = PaintingFilter()
 
     var body: some View {
         Group {
@@ -21,7 +23,7 @@ struct RootView: View {
                 .id(config.id)
                 .transition(.opacity)
             } else {
-                StartScreenView { newConfig in
+                StartScreenView(filter: $filter) { newConfig in
                     self.config = newConfig
                 }
                 .transition(.opacity)
