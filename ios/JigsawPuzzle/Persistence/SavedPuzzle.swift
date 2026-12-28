@@ -4,12 +4,18 @@ import Foundation
 /// One piece or merged group as stored in a saved game.
 struct SavedEntity: Codable, Equatable, Sendable {
     var pieces: [Int]
-    /// Centroid position as a fraction of the board size (0...1), so a game can
-    /// move between devices with different screen sizes.
+    /// Centroid position as a fraction of the board size. Outside 0...1 for pieces
+    /// placed beyond the screen's edges while zoomed out or panned.
     var x: Double
     var y: Double
     /// Rotation in degrees.
     var rotation: Double
+}
+
+/// Size of the board a game was saved on, in points.
+struct SavedBoardSize: Codable, Equatable, Sendable {
+    var width: Double
+    var height: Double
 }
 
 /// Everything needed to resume one painting's puzzle at one difficulty.
@@ -33,6 +39,8 @@ struct SavedPuzzle: Codable, Equatable, Sendable {
     /// Fastest finishing time for this puzzle, kept across replays.
     var bestTime: Int?
     var savedAt: Date
+    /// The board the positions are fractions of. Missing in saves from older versions.
+    var board: SavedBoardSize?
 
     var key: String { Self.key(image: image, difficulty: difficulty) }
 
