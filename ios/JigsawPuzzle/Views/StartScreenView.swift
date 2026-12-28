@@ -2,6 +2,7 @@ import GameKit
 import SwiftUI
 
 struct StartScreenView: View {
+    @Binding var filter: PaintingFilter
     var onStart: (GameConfig) -> Void
 
     @State private var difficulty: Difficulty = .normal
@@ -62,6 +63,7 @@ struct StartScreenView: View {
 
             VStack(alignment: .leading, spacing: 8) {
                 sectionLabel("Choose an image")
+                filterBar
                 carousel
                     .frame(height: isCompact ? 144 : 174)
                     .frame(maxWidth: .infinity)
@@ -98,7 +100,7 @@ struct StartScreenView: View {
         .shadow(color: .black.opacity(0.4), radius: 30, y: 20)
         .padding(outerPadding)
         .task { selectFirstImageIfNeeded() }
-        .onChange(of: library.availableImages) { selectFirstImageIfNeeded() }
+        .onChange(of: filteredImages) { selectFirstImageIfNeeded() }
     }
 
     private var startTitle: String {
@@ -115,9 +117,60 @@ struct StartScreenView: View {
         return "In progress · \(formatTime(saved.elapsed))"
     }
 
+    /// Available paintings that match the filters.
+    private var filteredImages: [URL]? {
+        library.availableImages.map { filter.apply(to: $0, labels: library.labels) }
+    }
+
+    /// Painter and type menus; hidden until the painting list has categories.
+    @ViewBuilder
+    private var filterBar: some View {
+        let images = library.availableImages ?? []
+        let painters = filter.painterOptions(in: images, labels: library.labels)
+        let types = filter.typeOptions(in: images, labels: library.labels)
+        if !painters.isEmpty || !types.isEmpty {
+            HStack(spacing: 8) {
+                filterMenu("Painter", all: "All painters", options: painters, selection: $filter.painter)
+                filterMenu("Type", all: "All types", options: types, selection: $filter.type)
+            }
+        }
+    }
+
+    private func filterMenu(_ title: String, all: String, options: [PaintingFilter.Option],
+                            selection: Binding<String?>) -> some View {
+        let isActive = selection.wrappedValue != nil
+        return Menu {
+            Picker(title, selection: selection) {
+                Text(all).tag(String?.none)
+                ForEach(options) { option in
+                    Text("\(option.name) (\(option.count))").tag(String?.some(option.name))
+                }
+            }
+        } label: {
+            HStack(spacing: 6) {
+                Text(selection.wrappedValue ?? all)
+                    .lineLimit(1)
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.up.chevron.down")
+                    .font(.system(size: 11, weight: .semibold))
+                    .opacity(0.6)
+            }
+            .font(.system(size: 14, weight: isActive ? .bold : .medium))
+            .foregroundStyle(.white)
+            .padding(.horizontal, 12)
+            .frame(maxWidth: .infinity, minHeight: 44)
+            .background(isActive ? Color.puzzleAccent : Color.white.opacity(0.07),
+                        in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .contentShape(Rectangle())
+        }
+        .menuOrder(.fixed)
+        .accessibilityLabel(title)
+        .accessibilityValue(selection.wrappedValue ?? all)
+    }
+
     @ViewBuilder
     private var carousel: some View {
-        if let images = library.availableImages, !images.isEmpty {
+        if let images = filteredImages, !images.isEmpty {
             ScrollViewReader { proxy in
                 ScrollView(.horizontal, showsIndicators: false) {
                     LazyHStack(spacing: 8) {
@@ -132,9 +185,19 @@ struct StartScreenView: View {
                 .onChange(of: selectedImage) { _, newValue in
                     withAnimation { proxy.scrollTo(newValue, anchor: .center) }
                 }
+                .onChange(of: filter) {
+                    withAnimation { proxy.scrollTo(selectedImage, anchor: .center) }
+                }
                 .onChange(of: difficulty) {
                     withAnimation { proxy.scrollTo(selectedImage, anchor: .center) }
                 }
+            }
+        } else if filter.isActive, library.availableImages?.isEmpty == false {
+            VStack(spacing: 8) {
+                Text("No paintings match these filters.")
+                    .foregroundStyle(.white.opacity(0.6))
+                Button("Clear filters") { filter = PaintingFilter() }
+                    .tint(.puzzleAccent)
             }
         } else if library.isOffline {
             VStack(spacing: 8) {
@@ -180,7 +243,9 @@ struct StartScreenView: View {
     }
 
     private func thumbnailLabel(_ url: URL, index: Int, total: Int) -> String {
-        let base = "Image \(index + 1) of \(total)"
+        let labels = library.labels[url]
+        let base = (["Image \(index + 1) of \(total)"] + [labels?.painter, labels?.type].compactMap { $0 })
+            .joined(separator: ", ")
         guard let saved = store.summary(imageURL: url, difficulty: difficulty) else { return base }
         return base + (saved.isCompleted ? ", completed" : ", in progress")
     }
@@ -201,9 +266,10 @@ struct StartScreenView: View {
             .map(\.element)
     }
 
-    /// Select the first painting once the list is known, or again if the selected one went away.
+    /// Select the first painting once the list is known, or again if the selected one
+    /// went away or is filtered out.
     private func selectFirstImageIfNeeded() {
-        guard let images = library.availableImages else { return }
+        guard let images = filteredImages else { return }
         if selectedImage.map(images.contains) != true {
             selectedImage = sortedByProgress(images).first
         }
@@ -277,5 +343,5 @@ private struct CachedThumbnail: View {
 }
 
 #Preview {
-    StartScreenView { _ in }
+    StartScreenView(filter: .constant(PaintingFilter())) { _ in }
 }

@@ -57,6 +57,9 @@ The key must have the **Admin** role, which Apple requires for cloud signing.
   carousel to pick the painting.
 - Paintings listed by the same image service as the web app
   (`https://puzzle.white-hat-de0d.workers.dev/all`).
+- Painter and type menus above the carousel (iOS only) that filter it. Each menu
+  lists only choices that have paintings with the other filter applied. The
+  categories come from the same list and are stored for offline use.
 - Classic tab/blank jigsaw pieces scattered and randomly rotated in 15° steps.
 - Pieces snap together (within 20 pt and 15°) into groups, with chain reactions.
 - Timer with pause/resume. The timer also pauses when the app goes to the background.
