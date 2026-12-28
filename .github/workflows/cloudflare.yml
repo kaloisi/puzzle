@@ -1,0 +1,77 @@
+name: Cloudflare
+
+# Updates the painting categories in the D1 database, then deploys the worker.
+# Needs two repository secrets:
+#   CLOUDFLARE_API_TOKEN   an API token made from the "Edit Cloudflare Workers"
+#                          template, with the account permission D1: Edit added
+#   CLOUDFLARE_ACCOUNT_ID  the account's ID, from the Cloudflare dashboard
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "cloudflare/**"
+      - "!cloudflare/**/*.md"
+      - ".github/workflows/cloudflare.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Never interrupt a database update or deploy that is already running.
+concurrency:
+  group: cloudflare
+  cancel-in-progress: false
+
+env:
+  WRANGLER: wrangler@4.177.0
+  WRANGLER_SEND_METRICS: "false"
+
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: cloudflare
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Check that the secrets are set
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          missing=0
+          for name in CLOUDFLARE_API_TOKEN CLOUDFLARE_ACCOUNT_ID; do
+            if [ -z "${!name}" ]; then
+              echo "::error::The repository secret $name is not set."
+              missing=1
+            fi
+          done
+          exit $missing
+
+      # First, because the worker reads these tables. Safe to run every time:
+      # it only adds what is missing.
+      - name: Update the database
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: npx --yes "$WRANGLER" d1 execute puzzle-db --remote --yes --file=painting-categories.sql
+
+      # --keep-vars keeps any variables that were set in the dashboard.
+      - name: Deploy the worker
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: npx --yes "$WRANGLER" deploy --keep-vars
+
+      - name: Check the live API
+        run: node check-api.mjs https://puzzle.white-hat-de0d.workers.dev
