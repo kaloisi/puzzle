@@ -52,7 +52,8 @@ struct AchievementWall: View {
             .overlay(Circle().stroke(Color.white.opacity(0.7), lineWidth: 2))
             .shadow(color: .black.opacity(0.4), radius: 6, y: 3)
 
-            Text(achievement.name)
+            // Names would be cut off below the small badges on an iPhone.
+            Text(diameter >= 80 ? achievement.name : "")
                 .font(.system(size: 11, weight: .semibold))
                 .foregroundStyle(.white.opacity(0.85))
                 .lineLimit(1)
