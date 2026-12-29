@@ -5,7 +5,9 @@ struct StartScreenView: View {
     @Binding var filter: PaintingFilter
     var onStart: (GameConfig) -> Void
 
-    @State private var difficulty: Difficulty = .normal
+    /// Stored on the device, like the filters.
+    @AppStorage("StartScreenDifficulty") private var difficulty: Difficulty = .normal
+    @State private var cardHeight: CGFloat = 0
     @State private var selectedImage: URL?
     private var library: ImageLibrary { .shared }
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
@@ -24,8 +26,13 @@ struct StartScreenView: View {
             BoardBackground()
 
             GeometryReader { geo in
+                if cardHeight > 0 {
+                    AchievementWall(size: geo.size, card: cardFrame(in: geo.size))
+                }
+
                 ScrollView {
                     card(width: cardWidth(for: geo.size))
+                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { cardHeight = $0 }
                         .frame(maxWidth: .infinity)
                         .frame(minHeight: geo.size.height)
                 }
@@ -48,6 +55,15 @@ struct StartScreenView: View {
         return max(0, min(preferred, size.width - 2 * outerPadding))
     }
 
+    /// The card's place on the screen, centered, before any scrolling.
+    private func cardFrame(in size: CGSize) -> CGRect {
+        let width = cardWidth(for: size)
+        // The measured height includes the outer padding.
+        let height = max(0, cardHeight - 2 * outerPadding)
+        return CGRect(x: (size.width - width) / 2, y: max(outerPadding, (size.height - height) / 2),
+                      width: width, height: height)
+    }
+
     private var outerPadding: CGFloat { isCompact ? 16 : 24 }
 
     private func card(width: CGFloat) -> some View {
@@ -63,7 +79,7 @@ struct StartScreenView: View {
 
             VStack(alignment: .leading, spacing: 8) {
                 sectionLabel("Choose an image")
-                filterBar
+                filterBar(isWide: width >= 700)
                 carousel
                     .frame(height: isCompact ? 144 : 174)
                     .frame(maxWidth: .infinity)
@@ -119,36 +135,65 @@ struct StartScreenView: View {
 
     /// Available paintings that match the filters.
     private var filteredImages: [URL]? {
-        library.availableImages.map { filter.apply(to: $0, labels: library.labels) }
+        library.availableImages.map { filter.apply(to: $0, labels: library.labels, progress: boardProgress) }
     }
 
-    /// Painter and type menus; hidden until the painting list has categories.
+    /// How far the painting's puzzle is at the selected difficulty.
+    private func boardProgress(_ url: URL) -> BoardProgress {
+        guard let saved = progress(for: url) else { return .notStarted }
+        return saved.isCompleted ? .completed : .inProgress
+    }
+
+    /// Painter and type menus, hidden until the painting list has categories, and the
+    /// board state menu: in one row if the card is wide enough, else in two.
     @ViewBuilder
-    private var filterBar: some View {
+    private func filterBar(isWide: Bool) -> some View {
         let images = library.availableImages ?? []
-        let painters = filter.painterOptions(in: images, labels: library.labels)
-        let types = filter.typeOptions(in: images, labels: library.labels)
-        if !painters.isEmpty || !types.isEmpty {
-            HStack(spacing: 8) {
-                filterMenu("Painter", all: "All painters", options: painters, selection: $filter.painter)
-                filterMenu("Type", all: "All types", options: types, selection: $filter.type)
+        let painters = filter.painterOptions(in: images, labels: library.labels, progress: boardProgress)
+        let types = filter.typeOptions(in: images, labels: library.labels, progress: boardProgress)
+        let hasCategories = !library.labels.values.allSatisfy { $0.painter == nil && $0.type == nil }
+        let layout = isWide ? AnyLayout(HStackLayout(spacing: 8)) : AnyLayout(VStackLayout(spacing: 8))
+        layout {
+            if hasCategories {
+                HStack(spacing: 8) {
+                    filterMenu("Painter", all: "All painters", selected: filter.painter, selection: $filter.painter) {
+                        ForEach(painters) { Text("\($0.name) (\($0.count))").tag(String?.some($0.name)) }
+                    }
+                    filterMenu("Type", all: "All types", selected: filter.type, selection: $filter.type) {
+                        ForEach(types) { Text("\($0.name) (\($0.count))").tag(String?.some($0.name)) }
+                    }
+                }
+                .frame(maxWidth: .infinity)
+                .layoutPriority(1)
+            }
+            progressMenu(images)
+                .frame(maxWidth: isWide && hasCategories ? 210 : .infinity)
+        }
+    }
+
+    private func progressMenu(_ images: [URL]) -> some View {
+        let counts = filter.progressCounts(in: images, labels: library.labels, progress: boardProgress)
+        return filterMenu("Board state", all: "Any state", selected: filter.progress?.title,
+                          selection: $filter.progress) {
+            ForEach(BoardProgress.allCases) {
+                Text("\($0.title) (\(counts[$0] ?? 0))").tag(BoardProgress?.some($0))
             }
         }
     }
 
-    private func filterMenu(_ title: String, all: String, options: [PaintingFilter.Option],
-                            selection: Binding<String?>) -> some View {
-        let isActive = selection.wrappedValue != nil
+    private func filterMenu<Value: Hashable>(
+        _ title: String, all: String, selected: String?, selection: Binding<Value?>,
+        @ViewBuilder options: () -> some View
+    ) -> some View {
+        let isActive = selected != nil
         return Menu {
             Picker(title, selection: selection) {
-                Text(all).tag(String?.none)
-                ForEach(options) { option in
-                    Text("\(option.name) (\(option.count))").tag(String?.some(option.name))
-                }
+                Text(all).tag(Value?.none)
+                options()
             }
         } label: {
             HStack(spacing: 6) {
-                Text(selection.wrappedValue ?? all)
+                Text(selected ?? all)
                     .lineLimit(1)
                 Spacer(minLength: 0)
                 Image(systemName: "chevron.up.chevron.down")
@@ -165,7 +210,7 @@ struct StartScreenView: View {
         }
         .menuOrder(.fixed)
         .accessibilityLabel(title)
-        .accessibilityValue(selection.wrappedValue ?? all)
+        .accessibilityValue(selected ?? all)
     }
 
     @ViewBuilder

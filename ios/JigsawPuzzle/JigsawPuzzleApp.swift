@@ -11,8 +11,8 @@ struct JigsawPuzzleApp: App {
 
 struct RootView: View {
     @State private var config: GameConfig?
-    /// Kept here so the filters are still set after leaving a puzzle.
-    @State private var filter = PaintingFilter()
+    /// Stored on the device, so the filters stay set after leaving a puzzle or the app.
+    @State private var filter = PaintingFilter.load()
 
     var body: some View {
         Group {
@@ -31,6 +31,7 @@ struct RootView: View {
         }
         .animation(.easeInOut(duration: 0.25), value: config?.id)
         .preferredColorScheme(.dark)
+        .onChange(of: filter) { _, newValue in newValue.save() }
         .task { await ImageLibrary.shared.refresh() }
         .task {
             // Sign in to Game Center and sync saved puzzles between devices.

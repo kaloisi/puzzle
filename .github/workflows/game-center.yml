@@ -8,6 +8,7 @@ on:
   push:
     paths:
       - "ios/game-center/**"
+      - "ios/JigsawPuzzle/Achievements/**"
       - ".github/workflows/game-center.yml"
   workflow_dispatch:
 

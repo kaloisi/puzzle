@@ -38,6 +38,8 @@ final class GameStore {
     @ObservationIgnored private var syncRecords: [String: SyncRecord]
     @ObservationIgnored private var pendingUploads: [String: Task<Void, Never>] = [:]
     @ObservationIgnored private var isSyncing = false
+    /// Keys worked out so far: the start screen looks up every painting each time it updates.
+    @ObservationIgnored private var keys: [URL: [Difficulty: String]] = [:]
     private static let syncRecordsKey = "GameCenterSyncRecords"
     private static let importedLegacySavesKey = "ImportedLegacySaves"
 
@@ -69,7 +71,14 @@ final class GameStore {
     // MARK: - Public API
 
     func summary(imageURL: URL, difficulty: Difficulty) -> SavedPuzzle.Summary? {
-        summaries[SavedPuzzle.key(imageURL: imageURL, difficulty: difficulty)]
+        let key: String
+        if let known = keys[imageURL]?[difficulty] {
+            key = known
+        } else {
+            key = SavedPuzzle.key(imageURL: imageURL, difficulty: difficulty)
+            keys[imageURL, default: [:]][difficulty] = key
+        }
+        return summaries[key]
     }
 
     /// Whether the painting was ever completed, on any difficulty. Replaying it doesn't undo that.

@@ -9,28 +9,37 @@ struct CategoryAchievement: Equatable, Sendable {
     private static let idPrefix = "com.kaloisi.JigsawPuzzle"
 
     let id: String
+    /// The painter or type of painting.
+    let name: String
     let finished: Int
     let total: Int
 
+    var isCompleted: Bool { finished == total }
+
+    /// Its picture in `Achievements`, which App Store Connect gets too.
+    var imageName: String {
+        id.dropFirst(Self.idPrefix.count + 1).replacingOccurrences(of: ".", with: "_") + ".jpg"
+    }
+
     /// 100 only when every painting is finished.
     var percentComplete: Double {
-        finished == total ? 100 : Double(finished) / Double(total) * 100
+        isCompleted ? 100 : Double(finished) / Double(total) * 100
     }
 
     /// Progress of every achievement, given the paintings' labels.
     static func all(labels: [URL: PaintingLabels], isFinished: (URL) -> Bool) -> [CategoryAchievement] {
-        var counts: [String: (finished: Int, total: Int)] = [:]
+        var counts: [String: (name: String, finished: Int, total: Int)] = [:]
         for (url, label) in labels {
             let finished = isFinished(url) ? 1 : 0
             for (kind, name) in [("painter", label.painter), ("type", label.type)] {
                 guard let name else { continue }
                 let id = "\(idPrefix).\(kind).\(slug(name))"
-                let count = counts[id] ?? (0, 0)
-                counts[id] = (count.finished + finished, count.total + 1)
+                let count = counts[id] ?? (name, 0, 0)
+                counts[id] = (name, count.finished + finished, count.total + 1)
             }
         }
         return counts.filter { $0.value.total >= minimumPaintings }
-            .map { CategoryAchievement(id: $0.key, finished: $0.value.finished, total: $0.value.total) }
+            .map { CategoryAchievement(id: $0.key, name: $0.value.name, finished: $0.value.finished, total: $0.value.total) }
             .sorted { $0.id < $1.id }
     }
 

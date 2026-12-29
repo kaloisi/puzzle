@@ -1,20 +1,27 @@
 import GameKit
+import Observation
 
 /// Sends the progress of the category achievements to Game Center.
 ///
 /// Progress is worked out from all saved puzzles each time, so paintings finished
 /// before the achievements existed, offline or on another device count too.
 @MainActor
+@Observable
 final class AchievementReporter {
     static let shared = AchievementReporter()
 
     /// Percentages Game Center already has, for the achievements set up in App Store
     /// Connect; nil until loaded for the signed-in player.
     private var reported: [String: Double]?
-    private var isUpdating = false
-    private var needsUpdate = false
+    @ObservationIgnored private var isUpdating = false
+    @ObservationIgnored private var needsUpdate = false
 
     private init() {}
+
+    /// Whether the signed-in player has completed the achievement in Game Center.
+    func isEarned(_ id: String) -> Bool {
+        (reported?[id] ?? 0) >= 100
+    }
 
     /// Forget the previous player's progress, after a sign-in or sign-out.
     func playerChanged() {
