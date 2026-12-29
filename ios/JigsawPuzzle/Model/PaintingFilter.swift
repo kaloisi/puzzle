@@ -27,8 +27,25 @@ struct PaintingRow: Decodable, Sendable {
     }
 }
 
-/// The start screen's painter and type filters; nil shows everything.
-struct PaintingFilter: Equatable, Sendable {
+/// How far a painting's puzzle is, at one difficulty.
+enum BoardProgress: String, CaseIterable, Codable, Identifiable, Sendable {
+    case notStarted
+    case inProgress
+    case completed
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .notStarted: return "Not started"
+        case .inProgress: return "In progress"
+        case .completed: return "Completed"
+        }
+    }
+}
+
+/// The start screen's filters; nil shows everything.
+struct PaintingFilter: Codable, Equatable, Sendable {
     struct Option: Equatable, Identifiable, Sendable {
         let name: String
         let count: Int
@@ -37,28 +54,62 @@ struct PaintingFilter: Equatable, Sendable {
 
     var painter: String?
     var type: String?
+    var progress: BoardProgress?
 
-    var isActive: Bool { painter != nil || type != nil }
+    var isActive: Bool { painter != nil || type != nil || progress != nil }
 
-    func matches(_ labels: PaintingLabels?) -> Bool {
-        (painter == nil || labels?.painter == painter) && (type == nil || labels?.type == type)
+    func apply(to images: [URL], labels: [URL: PaintingLabels], progress progressOf: (URL) -> BoardProgress) -> [URL] {
+        guard isActive else { return images }
+        return images.filter {
+            (painter == nil || labels[$0]?.painter == painter)
+                && (type == nil || labels[$0]?.type == type)
+                && (progress == nil || progressOf($0) == progress)
+        }
     }
 
-    func apply(to images: [URL], labels: [URL: PaintingLabels]) -> [URL] {
-        isActive ? images.filter { matches(labels[$0]) } : images
+    // MARK: - Choices
+
+    /// How many paintings each state has with the other filters applied.
+    func progressCounts(in images: [URL], labels: [URL: PaintingLabels],
+                        progress progressOf: (URL) -> BoardProgress) -> [BoardProgress: Int] {
+        var others = self
+        others.progress = nil
+        return Dictionary(grouping: others.apply(to: images, labels: labels, progress: progressOf), by: progressOf)
+            .mapValues(\.count)
     }
 
     /// Painters to choose from, by name. Only those with more than one painting of the
-    /// chosen type.
-    func painterOptions(in images: [URL], labels: [URL: PaintingLabels]) -> [Option] {
-        Self.options(PaintingFilter(type: type).apply(to: images, labels: labels).map { labels[$0]?.painter },
-                     selected: painter)
+    /// chosen type and state.
+    func painterOptions(in images: [URL], labels: [URL: PaintingLabels],
+                        progress progressOf: (URL) -> BoardProgress) -> [Option] {
+        var others = self
+        others.painter = nil
+        return Self.options(others.apply(to: images, labels: labels, progress: progressOf).map { labels[$0]?.painter },
+                            selected: painter)
     }
 
-    /// Types to choose from, by name. Only those with more than one painting by the chosen painter.
-    func typeOptions(in images: [URL], labels: [URL: PaintingLabels]) -> [Option] {
-        Self.options(PaintingFilter(painter: painter).apply(to: images, labels: labels).map { labels[$0]?.type },
-                     selected: type)
+    /// Types to choose from, by name. Only those with more than one painting by the chosen
+    /// painter and in the chosen state.
+    func typeOptions(in images: [URL], labels: [URL: PaintingLabels],
+                     progress progressOf: (URL) -> BoardProgress) -> [Option] {
+        var others = self
+        others.type = nil
+        return Self.options(others.apply(to: images, labels: labels, progress: progressOf).map { labels[$0]?.type },
+                            selected: type)
+    }
+
+    // MARK: - Storage
+
+    private static let storageKey = "StartScreenFilter"
+
+    /// The filters as last chosen on this device.
+    static func load(from defaults: UserDefaults = .standard) -> PaintingFilter {
+        guard let data = defaults.data(forKey: storageKey) else { return PaintingFilter() }
+        return (try? JSONDecoder().decode(PaintingFilter.self, from: data)) ?? PaintingFilter()
+    }
+
+    func save(to defaults: UserDefaults = .standard) {
+        defaults.set(try? JSONEncoder().encode(self), forKey: Self.storageKey)
     }
 
     private static func options(_ names: [String?], selected: String?) -> [Option] {

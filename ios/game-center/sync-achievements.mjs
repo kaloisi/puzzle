@@ -30,7 +30,7 @@ export function achievementFor({ kind, name, count }) {
     before: `Complete ${phrase}.`,
     after: `You completed ${phrase}.`,
     points: count >= 50 ? 100 : count >= 20 ? 50 : count >= 6 ? 25 : 10,
-    image: new URL(`images/${kind}_${slug(name)}.jpg`, import.meta.url),
+    image: new URL(`../JigsawPuzzle/Achievements/${kind}_${slug(name)}.jpg`, import.meta.url),
   }
 }
 
@@ -147,7 +147,7 @@ async function sync(wanted, existing, detail, locale, apply) {
   const state = image?.attributes?.assetDeliveryState?.state
   if (!image || state === 'AWAITING_UPLOAD' || state === 'FAILED') {
     if (!existsSync(wanted.image)) {
-      console.log(`::warning::${wanted.name} has no picture. Add ${wanted.image.pathname.split('/').pop()} (512 × 512) to ios/game-center/images.`)
+      console.log(`::warning::${wanted.name} has no picture. Add ${wanted.image.pathname.split('/').pop()} (512 × 512) to ios/JigsawPuzzle/Achievements.`)
     } else {
       added.push('picture')
       if (apply) {
