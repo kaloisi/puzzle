@@ -152,22 +152,28 @@ struct StartScreenView: View {
         let painters = filter.painterOptions(in: images, labels: library.labels, progress: boardProgress)
         let types = filter.typeOptions(in: images, labels: library.labels, progress: boardProgress)
         let hasCategories = !library.labels.values.allSatisfy { $0.painter == nil && $0.type == nil }
-        let layout = isWide ? AnyLayout(HStackLayout(spacing: 8)) : AnyLayout(VStackLayout(spacing: 8))
-        layout {
-            if hasCategories {
-                HStack(spacing: 8) {
-                    filterMenu("Painter", all: "All painters", selected: filter.painter, selection: $filter.painter) {
-                        ForEach(painters) { Text("\($0.name) (\($0.count))").tag(String?.some($0.name)) }
-                    }
-                    filterMenu("Type", all: "All types", selected: filter.type, selection: $filter.type) {
-                        ForEach(types) { Text("\($0.name) (\($0.count))").tag(String?.some($0.name)) }
-                    }
-                }
-                .frame(maxWidth: .infinity)
-                .layoutPriority(1)
+        if isWide {
+            HStack(spacing: 8) {
+                if hasCategories { categoryMenus(painters: painters, types: types) }
+                progressMenu(images)
             }
-            progressMenu(images)
-                .frame(maxWidth: isWide && hasCategories ? 210 : .infinity)
+        } else {
+            VStack(spacing: 8) {
+                if hasCategories {
+                    HStack(spacing: 8) { categoryMenus(painters: painters, types: types) }
+                }
+                progressMenu(images)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func categoryMenus(painters: [PaintingFilter.Option], types: [PaintingFilter.Option]) -> some View {
+        filterMenu("Painter", all: "All painters", selected: filter.painter, selection: $filter.painter) {
+            ForEach(painters) { Text("\($0.name) (\($0.count))").tag(String?.some($0.name)) }
+        }
+        filterMenu("Type", all: "All types", selected: filter.type, selection: $filter.type) {
+            ForEach(types) { Text("\($0.name) (\($0.count))").tag(String?.some($0.name)) }
         }
     }
 
