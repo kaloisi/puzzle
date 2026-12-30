@@ -8,6 +8,8 @@ struct AchievementWall: View {
 
     /// Room for the Game Center button in the top left corner.
     private static let accessPoint = CGRect(x: 0, y: 0, width: 90, height: 80)
+    /// Room for the About button in the top right corner.
+    private var aboutButton: CGRect { CGRect(x: size.width - 68, y: 0, width: 68, height: 60) }
 
     /// Finished on this device's records, or already earned in Game Center: an earned
     /// achievement stays, also when its category gets new paintings.
@@ -20,7 +22,7 @@ struct AchievementWall: View {
 
     var body: some View {
         let completed = completed
-        let layout = BadgeLayout(count: completed.count, size: size, avoiding: [card, Self.accessPoint])
+        let layout = BadgeLayout(count: completed.count, size: size, avoiding: [card, Self.accessPoint, aboutButton])
         ZStack {
             ForEach(Array(zip(completed, layout.centers)), id: \.0.id) { achievement, center in
                 badge(achievement, diameter: layout.diameter)

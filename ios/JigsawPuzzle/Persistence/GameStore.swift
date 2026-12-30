@@ -242,7 +242,7 @@ final class GameStore {
         // device has saved since then.
         if versions.count == 1, let record = syncRecords[key],
            versions[0].modificationDate == record.remoteModified {
-            if let local, local.savedAt > record.savedAt {
+            if let local, Self.isNewer(local.savedAt, than: record.savedAt) {
                 scheduleUpload(key, delay: .zero)
             }
             return
@@ -267,7 +267,7 @@ final class GameStore {
 
         if let localPuzzle = readLocal(key) {
             let merged = localPuzzle.merged(with: remote)
-            if merged.savedAt > remote.savedAt || merged.bestTime != remote.bestTime {
+            if Self.isNewer(merged.savedAt, than: remote.savedAt) || merged.bestTime != remote.bestTime {
                 // This device has newer progress, or finished the puzzle (faster)
                 // before another device saved it again.
                 writeLocal(merged)
@@ -281,6 +281,11 @@ final class GameStore {
             syncRecords[key] = SyncRecord(remoteModified: modified, savedAt: remote.savedAt)
             saveSyncRecords()
         }
+    }
+
+    /// Saves store milliseconds, so the same time can differ slightly after a round trip.
+    private static func isNewer(_ date: Date, than other: Date) -> Bool {
+        date.timeIntervalSince(other) > 0.002
     }
 
     private func scheduleUpload(_ key: String, delay: Duration) {

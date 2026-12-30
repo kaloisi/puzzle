@@ -94,6 +94,13 @@ piece positions, rotations, joined groups, the timer and your best time.
 Game Center saved games are stored in the player's iCloud, so they need
 iCloud Drive to be turned on for the device.
 
+## Picture credits
+
+The About screen (info button on the start screen) credits the pictures and links each
+to its Wikimedia Commons page. Almost all are public domain or CC0. Photos under a
+license that requires credit are listed in `Model/PaintingCredit.swift`: before adding
+a painting to the database, read the license on its file page and add it there if needed.
+
 ## Achievements
 
 Every category (painter or type) with 3 or more paintings has a Game Center
