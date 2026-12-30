@@ -81,6 +81,7 @@ struct AboutView: View {
     private func licensedPhoto(_ credit: PaintingCredit) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             Link(credit.title, destination: credit.page)
+                .multilineTextAlignment(.leading)
             if let license = credit.license {
                 HStack(spacing: 4) {
                     Text("Photo:")
