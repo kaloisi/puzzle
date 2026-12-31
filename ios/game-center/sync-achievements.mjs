@@ -50,13 +50,18 @@ function token() {
   return `${unsigned}.${sign('sha256', Buffer.from(unsigned), { key, dsaEncoding: 'ieee-p1363' }).toString('base64url')}`
 }
 
-async function call(method, path, body) {
+async function call(method, path, body, attempt = 1) {
   const response = await fetch(path.startsWith('https:') ? path : API + path, {
     method,
     headers: { Authorization: `Bearer ${token()}`, ...(body && { 'Content-Type': 'application/json' }) },
     body: body && JSON.stringify(body),
   })
   const result = await response.json().catch(() => ({}))
+  // Apple's server sometimes fails briefly. A POST isn't repeated: it could create something twice.
+  if (response.status >= 500 && method !== 'POST' && attempt < 4) {
+    await new Promise((resolve) => setTimeout(resolve, attempt * 5000))
+    return call(method, path, body, attempt + 1)
+  }
   if (!response.ok) {
     const reasons = (result.errors ?? []).map((e) => `${e.code}: ${e.detail ?? e.title}`).join('; ')
     throw new Error(`${method} ${path.split('?')[0]} returned ${response.status}. ${reasons}`)
