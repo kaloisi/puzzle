@@ -9,6 +9,7 @@ struct StartScreenView: View {
     @AppStorage("StartScreenDifficulty") private var difficulty: Difficulty = .normal
     @State private var cardHeight: CGFloat = 0
     @State private var selectedImage: URL?
+    @State private var showsAbout = false
     private var library: ImageLibrary { .shared }
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     private let store = GameStore.shared
@@ -39,6 +40,12 @@ struct StartScreenView: View {
                 .scrollBounceBehavior(.basedOnSize)
             }
         }
+        .overlay(alignment: .topTrailing) { aboutButton }
+        .sheet(isPresented: $showsAbout) { AboutView() }
+        .onChange(of: showsAbout) { _, isShown in
+            // It would float above the sheet.
+            GKAccessPoint.shared.isActive = !isShown
+        }
         .onAppear {
             // Game Center button (profile, friends); only shown when signed in.
             GKAccessPoint.shared.location = .topLeading
@@ -47,6 +54,24 @@ struct StartScreenView: View {
         .onDisappear {
             GKAccessPoint.shared.isActive = false
         }
+    }
+
+    private var aboutButton: some View {
+        Button {
+            showsAbout = true
+        } label: {
+            Image(systemName: "info")
+                .font(.system(size: 18, weight: .semibold))
+                .foregroundStyle(.white)
+                .frame(width: 44, height: 44)
+                .background(Color.black.opacity(0.35), in: Circle())
+                .overlay(Circle().stroke(Color.white.opacity(0.2), lineWidth: 1))
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .padding(.top, 8)
+        .padding(.trailing, 16)
+        .accessibilityLabel("About")
     }
 
     private func cardWidth(for size: CGSize) -> CGFloat {

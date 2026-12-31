@@ -78,7 +78,7 @@ final class AchievementReporter {
             guard GKLocalPlayer.local.gamePlayerID == player else { return }
             reported = known.merging(changed.map { ($0.id, $0.percentComplete) }, uniquingKeysWith: max)
         } catch {
-            // Offline: worked out again after the next finished puzzle or launch.
+            // Offline: worked out again by `GameStore.catchUp` or the next finished puzzle.
         }
     }
 }

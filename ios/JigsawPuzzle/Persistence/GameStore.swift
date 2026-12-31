@@ -7,9 +7,10 @@ import UIKit
 ///
 /// Every save is written to a local JSON file first, so the game works offline
 /// and when the player is not signed in to Game Center. When Game Center is
-/// available the save is also uploaded (debounced), and on sign-in all saves are
+/// available the save is also uploaded (debounced), and on sign-in, when the app
+/// comes back to the foreground and when the connection returns, all saves are
 /// reconciled with the copies in Game Center: the most recently saved version of
-/// each puzzle wins.
+/// each puzzle wins, and a finish on any device is kept.
 @MainActor
 @Observable
 final class GameStore {
@@ -38,6 +39,7 @@ final class GameStore {
     @ObservationIgnored private var syncRecords: [String: SyncRecord]
     @ObservationIgnored private var pendingUploads: [String: Task<Void, Never>] = [:]
     @ObservationIgnored private var isSyncing = false
+    @ObservationIgnored private var needsSync = false
     /// Keys worked out so far: the start screen looks up every painting each time it updates.
     @ObservationIgnored private var keys: [URL: [Difficulty: String]] = [:]
     private static let syncRecordsKey = "GameCenterSyncRecords"
@@ -107,6 +109,17 @@ final class GameStore {
                 }
             }
         }
+    }
+
+    /// Sends and fetches whatever couldn't be while offline or in the background:
+    /// the painting list, saved puzzles and achievements.
+    func catchUp() async {
+        // Achievements need the current list; getting it reports them too.
+        if !ImageLibrary.shared.isListCurrent || ImageLibrary.shared.isOffline {
+            Task { await ImageLibrary.shared.refresh() }
+        }
+        await syncAll()
+        AchievementReporter.shared.update()
     }
 
     /// The saved game for `key`, after checking Game Center for a newer copy
@@ -181,13 +194,22 @@ final class GameStore {
 
     // MARK: - Game Center sync
 
-    /// Reconciles every saved puzzle with Game Center.
+    /// Reconciles every saved puzzle with Game Center. Calls while a sync is
+    /// running are combined into one more sync.
     private func syncAll() async {
-        guard GKLocalPlayer.local.isAuthenticated, !isSyncing else { return }
+        needsSync = true
+        guard !isSyncing else { return }
         isSyncing = true
         defer { isSyncing = false }
+        while needsSync {
+            needsSync = false
+            await syncOnce()
+        }
+    }
 
-        guard let games = try? await GKLocalPlayer.local.fetchSavedGames() else { return }
+    private func syncOnce() async {
+        guard GKLocalPlayer.local.isAuthenticated,
+              let games = try? await GKLocalPlayer.local.fetchSavedGames() else { return }
         let remote = Dictionary(grouping: games.filter { $0.name?.hasPrefix(SavedPuzzle.keyPrefix) == true }) {
             $0.name ?? ""
         }
@@ -220,7 +242,7 @@ final class GameStore {
         // device has saved since then.
         if versions.count == 1, let record = syncRecords[key],
            versions[0].modificationDate == record.remoteModified {
-            if let local, local.savedAt > record.savedAt {
+            if let local, Self.isNewer(local.savedAt, than: record.savedAt) {
                 scheduleUpload(key, delay: .zero)
             }
             return
@@ -245,8 +267,9 @@ final class GameStore {
 
         if let localPuzzle = readLocal(key) {
             let merged = localPuzzle.merged(with: remote)
-            if merged.savedAt == localPuzzle.savedAt && localPuzzle.savedAt > remote.savedAt {
-                // This device has newer progress.
+            if Self.isNewer(merged.savedAt, than: remote.savedAt) || merged.bestTime != remote.bestTime {
+                // This device has newer progress, or finished the puzzle (faster)
+                // before another device saved it again.
                 writeLocal(merged)
                 scheduleUpload(key, delay: .zero)
                 return
@@ -258,6 +281,11 @@ final class GameStore {
             syncRecords[key] = SyncRecord(remoteModified: modified, savedAt: remote.savedAt)
             saveSyncRecords()
         }
+    }
+
+    /// Saves store milliseconds, so the same time can differ slightly after a round trip.
+    private static func isNewer(_ date: Date, than other: Date) -> Bool {
+        date.timeIntervalSince(other) > 0.002
     }
 
     private func scheduleUpload(_ key: String, delay: Duration) {
