@@ -1,5 +1,5 @@
 // Creates the Game Center achievements in App Store Connect: one for every
-// category (painter or type) with 3 or more paintings in the image service.
+// painter, and one for every type with 3 or more paintings in the image service.
 // Safe to run again: it only adds what is missing and never edits or deletes.
 //
 //   node sync-achievements.mjs           shows what is missing, changes nothing
@@ -13,9 +13,10 @@ import { pathToFileURL } from 'node:url'
 const BUNDLE_ID = 'com.kaloisi.JigsawPuzzle'
 const CATEGORIES_URL = 'https://puzzle.white-hat-de0d.workers.dev/categories'
 const API = process.env.ASC_API ?? 'https://api.appstoreconnect.apple.com'
-// Same rule as CategoryAchievement.minimumPaintings in the app.
-const MINIMUM_PAINTINGS = 3
-// Game Center allows 1000 points per app.
+// Same rule as CategoryAchievement.minimumTypePaintings in the app.
+const MINIMUM_TYPE_PAINTINGS = 3
+// Game Center allows 100 achievements and 1000 points per app.
+const MAXIMUM_ACHIEVEMENTS = 100
 const MAXIMUM_POINTS = 1000
 
 /** The name part of an achievement ID. Must match CategoryAchievement.slug in the app. */
@@ -29,13 +30,13 @@ export function achievementFor({ kind, name, count }) {
     name,
     before: `Complete ${phrase}.`,
     after: `You completed ${phrase}.`,
-    points: count >= 50 ? 100 : count >= 20 ? 50 : count >= 6 ? 25 : 10,
+    points: count >= 50 ? 100 : count >= 20 ? 50 : count >= 6 ? 25 : count >= 3 ? 10 : count,
     image: new URL(`../JigsawPuzzle/Achievements/${kind}_${slug(name)}.jpg`, import.meta.url),
   }
 }
 
 export const achievementsFor = (categories) =>
-  categories.filter((c) => c.count >= MINIMUM_PAINTINGS).map(achievementFor)
+  categories.filter((c) => c.kind === 'painter' || c.count >= MINIMUM_TYPE_PAINTINGS).map(achievementFor)
 
 function token() {
   const { ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_PATH } = process.env
@@ -190,6 +191,8 @@ async function main() {
     next = page.links?.next
   }
   const byId = new Map(existing.map((a) => [a.attributes.vendorIdentifier, a]))
+  const total = existing.filter((a) => !a.attributes.archived).length + wanted.filter((a) => !byId.has(a.id)).length
+  if (total > MAXIMUM_ACHIEVEMENTS) throw new Error(`There would be ${total} achievements; Game Center allows ${MAXIMUM_ACHIEVEMENTS}`)
   const points = existing.filter((a) => !a.attributes.archived).reduce((sum, a) => sum + a.attributes.points, 0) +
     wanted.filter((a) => !byId.has(a.id)).reduce((sum, a) => sum + a.points, 0)
   if (points > MAXIMUM_POINTS) throw new Error(`The achievements need ${points} points; Game Center allows ${MAXIMUM_POINTS}`)

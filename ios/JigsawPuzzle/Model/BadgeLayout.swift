@@ -28,6 +28,11 @@ struct BadgeLayout: Equatable {
             diameter = max(Self.smallestDiameter, diameter - 8)
             cells = Self.cells(diameter: diameter, size: size)
         }
+        // Too many even with those behind the card: shrink further rather than leave any out.
+        while cells.count < count, diameter > 20 {
+            diameter -= 4
+            cells = Self.cells(diameter: diameter, size: size)
+        }
         self.diameter = diameter
 
         let around = free()

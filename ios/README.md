@@ -103,7 +103,7 @@ a painting to the database, read the license on its file page and add it there i
 
 ## Achievements
 
-Every category (painter or type) with 3 or more paintings has a Game Center
+Every painter, and every type with 3 or more paintings, has a Game Center
 achievement. It fills up as paintings are finished, on any difficulty, and is
 completed when all of them are. Paintings finished earlier count too. The badges of
 completed achievements are shown in the background of the start screen.
@@ -113,7 +113,7 @@ The app works out the progress from the painting list
 App Store Connect by the **Game Center** workflow
 (`.github/workflows/game-center.yml`, `game-center/sync-achievements.mjs`), using
 the same secrets as TestFlight. On `main` it adds what is missing; on a branch it
-only shows it. When another category reaches 3 paintings, add its picture
+only shows it. When there is a new painter, or another type reaches 3 paintings, add its picture
 (512 × 512 JPEG) to `JigsawPuzzle/Achievements` and merge, or run the workflow by hand.
 
 Before the first App Store release with achievements, add them to the app version
