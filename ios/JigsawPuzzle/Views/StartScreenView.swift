@@ -7,7 +7,6 @@ struct StartScreenView: View {
 
     /// Stored on the device, like the filters.
     @AppStorage("StartScreenDifficulty") private var difficulty: Difficulty = .normal
-    @State private var cardHeight: CGFloat = 0
     @State private var selectedImage: URL?
     @State private var showsAbout = false
     private var library: ImageLibrary { .shared }
@@ -27,13 +26,13 @@ struct StartScreenView: View {
             BoardBackground()
 
             GeometryReader { geo in
-                if cardHeight > 0 {
-                    AchievementWall(size: geo.size, card: cardFrame(in: geo.size))
-                }
+                AchievementPuzzleView(size: geo.size, cardWidth: cardWidth(for: geo.size))
+            }
+            .ignoresSafeArea()
 
+            GeometryReader { geo in
                 ScrollView {
                     card(width: cardWidth(for: geo.size))
-                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { cardHeight = $0 }
                         .frame(maxWidth: .infinity)
                         .frame(minHeight: geo.size.height)
                 }
@@ -78,15 +77,6 @@ struct StartScreenView: View {
         let preferred: CGFloat = size.width > size.height ? 760 : 460
         // Leave the outer padding free on narrow screens (iPhone).
         return max(0, min(preferred, size.width - 2 * outerPadding))
-    }
-
-    /// The card's place on the screen, centered, before any scrolling.
-    private func cardFrame(in size: CGSize) -> CGRect {
-        let width = cardWidth(for: size)
-        // The measured height includes the outer padding.
-        let height = max(0, cardHeight - 2 * outerPadding)
-        return CGRect(x: (size.width - width) / 2, y: max(outerPadding, (size.height - height) / 2),
-                      width: width, height: height)
     }
 
     private var outerPadding: CGFloat { isCompact ? 16 : 24 }

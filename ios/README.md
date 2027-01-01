@@ -106,8 +106,9 @@ a painting to the database, read the license on its file page and add it there i
 
 Every painter, and every type with 3 or more paintings, has a Game Center
 achievement. It fills up as paintings are finished, on any difficulty, and is
-completed when all of them are. Paintings finished earlier count too. The badges of
-completed achievements are shown in the background of the start screen.
+completed when all of them are. Paintings finished earlier count too. The
+background of the start screen is a jigsaw puzzle with one piece per achievement: each
+completed achievement adds its picture, always in the same place for a given screen size.
 
 The app works out the progress from the painting list
 (`Model/CategoryAchievement.swift`). The achievements themselves are created in
