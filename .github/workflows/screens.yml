@@ -9,8 +9,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { os: macos-26, device: "iPad Pro 13-inch", tag: ipad }
-          - { os: macos-26, device: "iPhone 17", tag: iphone }
+          - { os: macos-26-intel, device: "iPad Pro 13-inch", tag: ipad }
+          - { os: macos-26-intel, device: "iPhone 17", tag: iphone }
     steps:
       - uses: actions/checkout@v4
       - run: |
