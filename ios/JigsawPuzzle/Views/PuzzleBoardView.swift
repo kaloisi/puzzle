@@ -260,20 +260,22 @@ struct PuzzleBoardView: View {
     }
 
     private func referenceImage(_ image: UIImage) -> some View {
-        ZStack {
+        ZStack(alignment: .topLeading) {
             Color.black.opacity(0.8)
                 .ignoresSafeArea()
-            Image(uiImage: image)
-                .resizable()
-                .scaledToFit()
-                .clipShape(RoundedRectangle(cornerRadius: 12))
-                .shadow(color: .black.opacity(0.6), radius: 30, y: 20)
-                .padding(isCompact ? 16 : 60)
+            ZoomableImage(image: image, margin: isCompact ? 16 : 60) { game.showOriginal = false }
+                .ignoresSafeArea()
+            // Away from the board's own close button, so a second tap doesn't leave the puzzle.
+            Button {
+                game.showOriginal = false
+            } label: {
+                Image(systemName: "xmark")
+            }
+            .buttonStyle(HUDButtonStyle())
+            .accessibilityLabel("Close original painting")
+            .padding(isCompact ? 8 : 16)
         }
-        .contentShape(Rectangle())
-        .onTapGesture { game.showOriginal = false }
         .transition(.opacity)
-        .accessibilityAddTraits(.isButton)
-        .accessibilityLabel("Original painting. Tap to close.")
+        .accessibilityAddTraits(.isModal)
     }
 }
