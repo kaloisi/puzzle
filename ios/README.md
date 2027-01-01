@@ -31,7 +31,7 @@ xcodebuild build -project ios/JigsawPuzzle.xcodeproj -scheme JigsawPuzzle -desti
 
 ## TestFlight
 
-The app is in App Store Connect as "The Dali Puzzle" (bundle ID
+The app is in App Store Connect under the name "Gogh to Pieces" (bundle ID
 `com.kaloisi.JigsawPuzzle`, team `FYJ656JAAY`). App Store Connect assigns the
 build number. A build shows up in TestFlight after Apple finishes processing
 it, usually in 5–15 minutes.
