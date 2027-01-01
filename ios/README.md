@@ -65,7 +65,8 @@ The key must have the **Admin** role, which Apple requires for cloud signing.
 - Classic tab/blank jigsaw pieces scattered and randomly rotated in 15° steps.
 - Pieces snap together (within 20 pt and 15°) into groups, with chain reactions.
 - Timer with pause/resume. The timer also pauses when the app goes to the background.
-- Zoom in, zoom out and reset, plus a reference image on Easy and Normal.
+- Zoom in, zoom out and reset, plus a reference image on Easy and Normal that can be
+  zoomed and panned; the timer waits while it is open.
 - A completion screen when every piece is joined, with your best time and **Play Again**.
 
 ## Saved games and Game Center
