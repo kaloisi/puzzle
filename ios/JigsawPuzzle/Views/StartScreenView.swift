@@ -63,7 +63,7 @@ struct StartScreenView: View {
                 .font(.system(size: 18, weight: .semibold))
                 .foregroundStyle(.white)
                 .frame(width: 44, height: 44)
-                .background(Color.black.opacity(0.35), in: Circle())
+                .background(Color.black.opacity(0.65), in: Circle())
                 .overlay(Circle().stroke(Color.white.opacity(0.2), lineWidth: 1))
                 .contentShape(Circle())
         }
@@ -123,7 +123,7 @@ struct StartScreenView: View {
         .padding(.horizontal, isCompact ? 20 : 40)
         .padding(.vertical, isCompact ? 24 : 36)
         .frame(width: width)
-        .background(Color.black.opacity(0.55), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .background(Color.black.opacity(0.78), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 20, style: .continuous)
                 .stroke(Color.white.opacity(0.1), lineWidth: 1)

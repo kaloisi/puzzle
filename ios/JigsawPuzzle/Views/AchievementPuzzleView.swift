@@ -7,20 +7,6 @@ struct AchievementPuzzleView: View {
     let size: CGSize
     let cardWidth: CGFloat
 
-    /// Achievements whose piece was already put in, so that only new ones drop in.
-    @State private var placed = Set(UserDefaults.standard.stringArray(forKey: Self.placedKey) ?? [])
-    @State private var pictures = AchievementPictures.shared.loaded
-    @Environment(\.displayScale) private var displayScale
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    private static let placedKey = "StartScreenPlacedPieces"
-
-    private struct Slot: Identifiable {
-        let achievement: CategoryAchievement
-        let piece: PieceDefinition
-        var id: String { achievement.id }
-    }
-
     /// Finished on this device's records, or already earned in Game Center: an earned
     /// achievement stays, also when its category gets new paintings.
     private func isCompleted(_ achievement: CategoryAchievement) -> Bool {
@@ -35,12 +21,36 @@ struct AchievementPuzzleView: View {
             let layout = PuzzleGenerator.makeLayout(imageSize: size, rows: grid.rows, cols: grid.cols,
                                                     edges: .fixed(rows: grid.rows, cols: grid.cols))
             let slots = zip(achievements, grid.slots).map { Slot(achievement: $0, piece: layout.pieces[$1]) }
-            puzzle(layout: layout, completed: slots.filter { isCompleted($0.achievement) },
-                   spare: grid.slots.dropFirst(slots.count).map { layout.pieces[$0] }, total: slots.count)
+            AchievementPieces(layout: layout, completed: slots.filter { isCompleted($0.achievement) },
+                              spare: grid.slots.dropFirst(slots.count).map { layout.pieces[$0] }, total: slots.count)
         }
     }
+}
 
-    private func puzzle(layout: PuzzleLayout, completed: [Slot], spare: [PieceDefinition], total: Int) -> some View {
+private struct Slot: Identifiable {
+    let achievement: CategoryAchievement
+    let piece: PieceDefinition
+    var id: String { achievement.id }
+}
+
+/// Draws the puzzle. Separate, so that the progress of all paintings is not worked out
+/// again for every piece that drops in.
+private struct AchievementPieces: View {
+    let layout: PuzzleLayout
+    let completed: [Slot]
+    /// Cells without an achievement.
+    let spare: [PieceDefinition]
+    let total: Int
+
+    /// Achievements whose piece was already put in, so that only new ones drop in.
+    @State private var placed = Set(UserDefaults.standard.stringArray(forKey: Self.placedKey) ?? [])
+    @State private var pictures = AchievementPictures.shared.loaded
+    @Environment(\.displayScale) private var displayScale
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private static let placedKey = "StartScreenPlacedPieces"
+
+    var body: some View {
         let new = completed.filter { !placed.contains($0.id) }
         // All at once after the update to this version, so not one by one for a minute.
         let interval = min(0.15, 2 / Double(max(1, new.count)))
@@ -68,7 +78,7 @@ struct AchievementPuzzleView: View {
                     .position(x: slot.piece.bounds.midX, y: slot.piece.bounds.midY)
             }
         }
-        .frame(width: size.width, height: size.height)
+        .frame(width: layout.imageSize.width, height: layout.imageSize.height)
         .clipped()
         .allowsHitTesting(false)
         .accessibilityElement(children: .ignore)

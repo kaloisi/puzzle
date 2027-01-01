@@ -10,9 +10,8 @@ jobs:
       matrix:
         include:
           - { os: macos-26-intel, device: "iPad Pro 13-inch", tag: ipad }
-          - { os: macos-26-intel, device: "iPad Pro 13-inch", tag: ipadland }
-          - { os: macos-26-intel, device: "iPhone 17", tag: iphoneland }
           - { os: macos-26-intel, device: "iPhone 17", tag: iphone }
+          - { os: macos-26-intel, device: "iPhone 17", tag: iphoneb }
     steps:
       - uses: actions/checkout@v4
       - run: |
@@ -41,7 +40,13 @@ jobs:
           B=com.kaloisi.JigsawPuzzle
           xcrun simctl launch $UDID $B; sleep 45; shot $T-1
           xcrun simctl terminate $UDID $B; python3 seed.py "$D2" all
-          (xcrun simctl io $UDID recordVideo --codec h264 v.mov & R=$!; sleep 3; xcrun simctl launch $UDID $B; sleep 22; kill -INT $R; wait $R) || true
-          shot $T-2
-          [ $T = iphone ] && [ -s v.mov ] && { echo "IMG-BEGIN video"; base64 -i v.mov | fold -w 4000 | sed 's/^/IMG:/'; echo "IMG-END"; } || true
+          for n in 1 2 3; do
+            xcrun simctl spawn $UDID defaults delete $B StartScreenPlacedPieces || true
+            date +"LAUNCH $n %T"; PID=$(xcrun simctl launch $UDID $B | awk '{print $2}')
+            for k in 1 2 3 4 5 6 7 8; do xcrun simctl io $UDID screenshot s.png >/dev/null 2>&1; echo "TIME $n $k $(date +%T) $(stat -f %z s.png) cpu $(ps -o time= -p $PID)"
+              if [ $(stat -f %z s.png) -lt 400000 ] && [ $k = 4 ]; then sample $PID 2 -file smp.txt >/dev/null 2>&1; sed -n '/Call graph/,/Total number/p' smp.txt | cut -c1-170 | head -60 | sed 's/^/SMP /'; fi; sleep 2; done
+            shot $T-$((n+1)); xcrun simctl terminate $UDID $B
+          done
+          (xcrun simctl spawn $UDID defaults delete $B StartScreenPlacedPieces; xcrun simctl launch $UDID $B; sleep 1; xcrun simctl io $UDID recordVideo --codec h264 v.mov & R=$!; sleep 14; kill -INT $R; wait $R) || true
+          [ -s v.mov ] && { echo "IMG-BEGIN $T-video"; base64 -i v.mov | fold -w 4000 | sed 's/^/IMG:/'; echo "IMG-END"; } || true
         env: { D: "${{ matrix.device }}", T: "${{ matrix.tag }}" }
