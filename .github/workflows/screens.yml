@@ -31,7 +31,7 @@ jobs:
           lim() { perl -e 'alarm shift; exec @ARGV' "$@"; }
           U=$(xcrun simctl list devices available | grep -E "$D" | head -1 | grep -oE '[0-9A-F-]{36}')
           put() { sips -Z $3 -s format jpeg -s formatOptions 60 $1 --out o.jpg >/dev/null; echo "IMG-BEGIN $2"; base64 -i o.jpg | fold -w 4000 | sed 's/^/IMG:/'; echo "IMG-END"; }
-          shot() { lim 40 xcrun simctl io $U screenshot s.png >/dev/null 2>&1 && put s.png $1 1300 || echo "no picture $1"; }
+          shot() { lim 90 xcrun simctl io $U screenshot s.png >/dev/null 2>&1 && put s.png $1 1300 || echo "no picture $1"; }
           go() { lim 20 xcrun simctl terminate $U $B || true; lim 90 xcrun simctl launch $U $B; }
           L
       - name: boot
@@ -49,14 +49,14 @@ jobs:
         timeout-minutes: 8
         run: |
           D="${{ matrix.d }}"; . ./lib.sh
-          go; sleep 20; shot ${{ matrix.t }}-1
+          go; sleep 45; shot ${{ matrix.t }}-1
       - name: all
         timeout-minutes: 10
         run: |
           D="${{ matrix.d }}"; . ./lib.sh
-          python3 seed.py "$(cat d2)" all; go; for k in $(seq 10 29); do lim 10 xcrun simctl io $U screenshot f$k.png >/dev/null 2>&1; done; sleep 5; shot ${{ matrix.t }}-2; for k in $(seq 10 29); do [ -s f$k.png ] && put f$k.png ${{ matrix.t }}-f$k 520; rm -f f$k.png; done; true
+          python3 seed.py "$(cat d2)" all; go; sleep 45; shot ${{ matrix.t }}-2
       - name: board
         timeout-minutes: 8
         run: |
           D="${{ matrix.d }}"; . ./lib.sh
-          export SIMCTL_CHILD_AUTOSTART=1; go; sleep 30; shot ${{ matrix.t }}-3; lim 60 xcrun simctl shutdown $U || true
+          export SIMCTL_CHILD_AUTOSTART=1; go; sleep 60; shot ${{ matrix.t }}-3; lim 60 xcrun simctl shutdown $U || true
