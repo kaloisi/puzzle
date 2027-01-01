@@ -1,0 +1,29 @@
+name: Screens (temporary)
+on: { push: { paths: [".github/workflows/screens.yml"] } }
+permissions: { contents: read }
+jobs:
+  shots:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: macos-26, device: "iPad Pro 13-inch", tag: ipad }
+          - { os: macos-26, device: "iPhone 17", tag: iphone }
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          set -e
+          UDID=$(xcrun simctl list devices available | grep "$D" | head -1 | grep -oE '[0-9A-F-]{36}'); xcrun simctl list devices available | grep "$D" | head -1
+          xcrun simctl boot $UDID &
+          xcodebuild build -quiet -project ios/JigsawPuzzle.xcodeproj -scheme JigsawPuzzle -configuration Debug -destination "platform=iOS Simulator,id=$UDID" -derivedDataPath dd CODE_SIGNING_ALLOWED=NO
+          xcrun simctl bootstatus $UDID
+          APP=$(ls -d dd/Build/Products/Debug-iphonesimulator/*.app); ls $APP | grep -c jpg
+          xcrun simctl install $UDID $APP
+          shot() { xcrun simctl io $UDID screenshot s.png >/dev/null 2>&1; sips -Z 1300 -s format jpeg -s formatOptions 60 s.png --out s.jpg >/dev/null; echo "IMG-BEGIN $1"; base64 -i s.jpg | fold -w 4000 | sed 's/^/IMG:/'; echo "IMG-END"; }
+          B=com.kaloisi.JigsawPuzzle
+          xcrun simctl launch $UDID $B; sleep 30; shot $T-1
+          xcrun simctl terminate $UDID $B; sleep 4; shot $T-2
+          xcrun simctl launch $UDID com.apple.Preferences; sleep 5; xcrun simctl terminate $UDID com.apple.Preferences; sleep 4; shot $T-3
+        env: { D: "${{ matrix.device }}", T: "${{ matrix.tag }}" }
