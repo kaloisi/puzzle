@@ -1,4 +1,4 @@
-# Jigsaw Puzzle for iPhone and iPad (native Swift)
+# Gogh to Pieces for iPhone and iPad (native Swift)
 
 A 100% native SwiftUI port of the web jigsaw puzzle in `../src`. It has no
 web views and no third-party dependencies, only SwiftUI, UIKit, CoreGraphics

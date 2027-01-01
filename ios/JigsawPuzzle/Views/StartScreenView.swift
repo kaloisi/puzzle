@@ -93,7 +93,7 @@ struct StartScreenView: View {
 
     private func card(width: CGFloat) -> some View {
         VStack(spacing: 28) {
-            Text("Jigsaw Puzzle")
+            Text("Gogh to Pieces")
                 .font(.system(size: 34, weight: .bold))
                 .foregroundStyle(.white)
 
