@@ -3,25 +3,15 @@ on: { push: { paths: [".github/workflows/screens.yml"] } }
 permissions: { contents: read }
 jobs:
   shots:
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 45
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { os: xcode-27 }
+    runs-on: xcode-27
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
-      - name: iPhone
+      - name: Build
+        timeout-minutes: 12
         run: |
-          set -e
-          UDID=$(xcrun simctl list devices available | grep "$D" | head -1 | grep -oE '[0-9A-F-]{36}'); xcrun simctl list devices available | grep "$D" | head -1
-          xcrun simctl boot $UDID &
-          xcodebuild build -quiet -project ios/JigsawPuzzle.xcodeproj -scheme JigsawPuzzle -configuration Debug -destination "platform=iOS Simulator,id=$UDID" -derivedDataPath dd CODE_SIGNING_ALLOWED=NO
-          xcrun simctl bootstatus $UDID
-          APP=$(ls -d dd/Build/Products/Debug-iphonesimulator/*.app); ls $APP | grep -c jpg
-          xcrun simctl install $UDID $APP
-          C=$(xcrun simctl get_app_container $UDID com.kaloisi.JigsawPuzzle data)
+          xcodebuild -version; xcrun simctl list devices available | grep -E 'iPhone|iPad|^--'
+          xcodebuild build -quiet -project ios/JigsawPuzzle.xcodeproj -scheme JigsawPuzzle -configuration Debug -destination 'generic/platform=iOS Simulator' -derivedDataPath dd CODE_SIGNING_ALLOWED=NO ONLY_ACTIVE_ARCH=YES
           cat > seed.py <<'P'
           import json,os,sys,hashlib,subprocess
           d=sys.argv[1]; full=sys.argv[2]=='all'; os.makedirs(d,exist_ok=True)
@@ -33,43 +23,73 @@ jobs:
               h=hashlib.sha256(r['url'].encode()).hexdigest()[:16]
               json.dump(dict(version=1,image=r['url'],difficulty='normal',rows=1,cols=1,edges=dict(horizontal=[],vertical=[]),entities=[],elapsed=700,isCompleted=done,bestTime=700 if done else None,savedAt=1766900000000),open(f'{d}/puzzle-{h}-normal.json','w'))
           P
-          D2="$C/Library/Application Support/SavedPuzzles"; python3 seed.py "$D2" some
-          shot() { xcrun simctl io $UDID screenshot s.png >/dev/null 2>&1; sips -Z 1300 -s format jpeg -s formatOptions 60 s.png --out s.jpg >/dev/null; echo "IMG-BEGIN $1"; base64 -i s.jpg | fold -w 4000 | sed 's/^/IMG:/'; echo "IMG-END"; }
+          cat > lib.sh <<'L'
           B=com.kaloisi.JigsawPuzzle
-          xcodebuild -version; xcrun simctl launch $UDID $B; sleep 30; shot $T-1; xcrun simctl terminate $UDID $B
-          python3 seed.py "$D2" all; xcrun simctl launch $UDID $B
-          for k in $(seq 10 29); do xcrun simctl io $UDID screenshot f$k.png >/dev/null 2>&1; done; sleep 10; shot $T-2
-          for k in $(seq 10 29); do sips -Z 520 -s format jpeg -s formatOptions 50 f$k.png --out f.jpg >/dev/null; echo "IMG-BEGIN $T-f$k"; base64 -i f.jpg | fold -w 4000 | sed 's/^/IMG:/'; echo "IMG-END"; done
-          xcrun simctl terminate $UDID $B; SIMCTL_CHILD_AUTOSTART=1 xcrun simctl launch $UDID $B; sleep 40; shot $T-3
-        env: { D: "iPhone 1[78]", T: iphone }
-      - name: iPad
+          lim() { perl -e 'alarm shift; exec @ARGV' "$@"; }
+          U=$(xcrun simctl list devices available | grep -E "$D" | head -1 | grep -oE '[0-9A-F-]{36}')
+          put() { sips -Z $3 -s format jpeg -s formatOptions 60 $1 --out o.jpg >/dev/null; echo "IMG-BEGIN $2"; base64 -i o.jpg | fold -w 4000 | sed 's/^/IMG:/'; echo "IMG-END"; }
+          shot() { lim 40 xcrun simctl io $U screenshot s.png >/dev/null 2>&1 && put s.png $1 1300 || echo "no picture $1"; }
+          go() { lim 20 xcrun simctl terminate $U $B || true; lim 90 xcrun simctl launch $U $B; }
+          L
+      - name: iphone boot
+        timeout-minutes: 6
         if: always()
         run: |
-          set -e
-          UDID=$(xcrun simctl list devices available | grep "$D" | head -1 | grep -oE '[0-9A-F-]{36}'); xcrun simctl list devices available | grep "$D" | head -1
-          xcrun simctl boot $UDID &
-          xcodebuild build -quiet -project ios/JigsawPuzzle.xcodeproj -scheme JigsawPuzzle -configuration Debug -destination "platform=iOS Simulator,id=$UDID" -derivedDataPath dd CODE_SIGNING_ALLOWED=NO
-          xcrun simctl bootstatus $UDID
-          APP=$(ls -d dd/Build/Products/Debug-iphonesimulator/*.app); ls $APP | grep -c jpg
-          xcrun simctl install $UDID $APP
-          C=$(xcrun simctl get_app_container $UDID com.kaloisi.JigsawPuzzle data)
-          cat > seed.py <<'P'
-          import json,os,sys,hashlib,subprocess
-          d=sys.argv[1]; full=sys.argv[2]=='all'; os.makedirs(d,exist_ok=True)
-          rows=json.loads(subprocess.check_output(['curl','-s','https://puzzle.white-hat-de0d.workers.dev/all']))
-          want={'Leonardo da Vinci','Gustav Klimt','Rembrandt','Johannes Vermeer','Hiroshige','Interior','Religious','Pieter Bruegel the Elder'}
-          for n,r in enumerate(rows):
-              done=full or any(c['name'] in want for c in r['categories'])
-              if not done and n%9: continue
-              h=hashlib.sha256(r['url'].encode()).hexdigest()[:16]
-              json.dump(dict(version=1,image=r['url'],difficulty='normal',rows=1,cols=1,edges=dict(horizontal=[],vertical=[]),entities=[],elapsed=700,isCompleted=done,bestTime=700 if done else None,savedAt=1766900000000),open(f'{d}/puzzle-{h}-normal.json','w'))
-          P
-          D2="$C/Library/Application Support/SavedPuzzles"; python3 seed.py "$D2" some
-          shot() { xcrun simctl io $UDID screenshot s.png >/dev/null 2>&1; sips -Z 1300 -s format jpeg -s formatOptions 60 s.png --out s.jpg >/dev/null; echo "IMG-BEGIN $1"; base64 -i s.jpg | fold -w 4000 | sed 's/^/IMG:/'; echo "IMG-END"; }
-          B=com.kaloisi.JigsawPuzzle
-          xcodebuild -version; xcrun simctl launch $UDID $B; sleep 30; shot $T-1; xcrun simctl terminate $UDID $B
-          python3 seed.py "$D2" all; xcrun simctl launch $UDID $B
-          for k in $(seq 10 29); do xcrun simctl io $UDID screenshot f$k.png >/dev/null 2>&1; done; sleep 10; shot $T-2
-          for k in $(seq 10 29); do sips -Z 520 -s format jpeg -s formatOptions 50 f$k.png --out f.jpg >/dev/null; echo "IMG-BEGIN $T-f$k"; base64 -i f.jpg | fold -w 4000 | sed 's/^/IMG:/'; echo "IMG-END"; done
-          xcrun simctl terminate $UDID $B; SIMCTL_CHILD_AUTOSTART=1 xcrun simctl launch $UDID $B; sleep 40; shot $T-3
-        env: { D: "iPad Pro 13-inch", T: ipad }
+          D="iPhone 1[78]"; . ./lib.sh
+          xcrun simctl boot $U; lim 280 xcrun simctl bootstatus $U; date
+      - name: iphone install
+        timeout-minutes: 4
+        if: always()
+        run: |
+          D="iPhone 1[78]"; . ./lib.sh
+          lim 120 xcrun simctl install $U dd/Build/Products/Debug-iphonesimulator/JigsawPuzzle.app
+          C=$(lim 60 xcrun simctl get_app_container $U $B data); echo "$C/Library/Application Support/SavedPuzzles" > d2; python3 seed.py "$(cat d2)" some
+      - name: iphone some
+        timeout-minutes: 3
+        if: always()
+        run: |
+          D="iPhone 1[78]"; . ./lib.sh
+          go; sleep 20; shot iphone-1
+      - name: iphone all
+        timeout-minutes: 5
+        if: always()
+        run: |
+          D="iPhone 1[78]"; . ./lib.sh
+          python3 seed.py "$(cat d2)" all; go; for k in $(seq 10 29); do lim 10 xcrun simctl io $U screenshot f$k.png >/dev/null 2>&1; done; sleep 5; shot iphone-2; for k in $(seq 10 29); do [ -s f$k.png ] && put f$k.png iphone-f$k 520; rm -f f$k.png; done; true
+      - name: iphone board
+        timeout-minutes: 4
+        if: always()
+        run: |
+          D="iPhone 1[78]"; . ./lib.sh
+          export SIMCTL_CHILD_AUTOSTART=1; go; sleep 30; shot iphone-3; lim 60 xcrun simctl shutdown $U || true
+      - name: ipad boot
+        timeout-minutes: 6
+        if: always()
+        run: |
+          D="iPad Pro 13-inch"; . ./lib.sh
+          xcrun simctl boot $U; lim 280 xcrun simctl bootstatus $U; date
+      - name: ipad install
+        timeout-minutes: 4
+        if: always()
+        run: |
+          D="iPad Pro 13-inch"; . ./lib.sh
+          lim 120 xcrun simctl install $U dd/Build/Products/Debug-iphonesimulator/JigsawPuzzle.app
+          C=$(lim 60 xcrun simctl get_app_container $U $B data); echo "$C/Library/Application Support/SavedPuzzles" > d2; python3 seed.py "$(cat d2)" some
+      - name: ipad some
+        timeout-minutes: 3
+        if: always()
+        run: |
+          D="iPad Pro 13-inch"; . ./lib.sh
+          go; sleep 20; shot ipad-1
+      - name: ipad all
+        timeout-minutes: 5
+        if: always()
+        run: |
+          D="iPad Pro 13-inch"; . ./lib.sh
+          python3 seed.py "$(cat d2)" all; go; for k in $(seq 10 29); do lim 10 xcrun simctl io $U screenshot f$k.png >/dev/null 2>&1; done; sleep 5; shot ipad-2; for k in $(seq 10 29); do [ -s f$k.png ] && put f$k.png ipad-f$k 520; rm -f f$k.png; done; true
+      - name: ipad board
+        timeout-minutes: 4
+        if: always()
+        run: |
+          D="iPad Pro 13-inch"; . ./lib.sh
+          export SIMCTL_CHILD_AUTOSTART=1; go; sleep 30; shot ipad-3; lim 60 xcrun simctl shutdown $U || true
