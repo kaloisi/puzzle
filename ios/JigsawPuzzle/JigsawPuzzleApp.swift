@@ -41,6 +41,11 @@ struct RootView: View {
             GameStore.shared.authenticate()
         }
         .task { await catchUpWhenReconnected() }
+        .task {
+            guard ProcessInfo.processInfo.environment["AUTOSTART"] != nil else { return }
+            while ImageLibrary.shared.availableImages?.first == nil { try? await Task.sleep(for: .seconds(1)) }
+            config = GameConfig(imageURL: ImageLibrary.shared.availableImages![0], difficulty: .easy)
+        }
         .onChange(of: scenePhase) { _, phase in
             if phase == .background {
                 wasInBackground = true

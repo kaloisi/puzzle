@@ -1,0 +1,75 @@
+name: Screens (temporary)
+on: { push: { paths: [".github/workflows/screens.yml"] } }
+permissions: { contents: read }
+jobs:
+  shots:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: xcode-27 }
+    steps:
+      - uses: actions/checkout@v4
+      - name: iPhone
+        run: |
+          set -e
+          UDID=$(xcrun simctl list devices available | grep "$D" | head -1 | grep -oE '[0-9A-F-]{36}'); xcrun simctl list devices available | grep "$D" | head -1
+          xcrun simctl boot $UDID &
+          xcodebuild build -quiet -project ios/JigsawPuzzle.xcodeproj -scheme JigsawPuzzle -configuration Debug -destination "platform=iOS Simulator,id=$UDID" -derivedDataPath dd CODE_SIGNING_ALLOWED=NO
+          xcrun simctl bootstatus $UDID
+          APP=$(ls -d dd/Build/Products/Debug-iphonesimulator/*.app); ls $APP | grep -c jpg
+          xcrun simctl install $UDID $APP
+          C=$(xcrun simctl get_app_container $UDID com.kaloisi.JigsawPuzzle data)
+          cat > seed.py <<'P'
+          import json,os,sys,hashlib,subprocess
+          d=sys.argv[1]; full=sys.argv[2]=='all'; os.makedirs(d,exist_ok=True)
+          rows=json.loads(subprocess.check_output(['curl','-s','https://puzzle.white-hat-de0d.workers.dev/all']))
+          want={'Leonardo da Vinci','Gustav Klimt','Rembrandt','Johannes Vermeer','Hiroshige','Interior','Religious','Pieter Bruegel the Elder'}
+          for n,r in enumerate(rows):
+              done=full or any(c['name'] in want for c in r['categories'])
+              if not done and n%9: continue
+              h=hashlib.sha256(r['url'].encode()).hexdigest()[:16]
+              json.dump(dict(version=1,image=r['url'],difficulty='normal',rows=1,cols=1,edges=dict(horizontal=[],vertical=[]),entities=[],elapsed=700,isCompleted=done,bestTime=700 if done else None,savedAt=1766900000000),open(f'{d}/puzzle-{h}-normal.json','w'))
+          P
+          D2="$C/Library/Application Support/SavedPuzzles"; python3 seed.py "$D2" some
+          shot() { xcrun simctl io $UDID screenshot s.png >/dev/null 2>&1; sips -Z 1300 -s format jpeg -s formatOptions 60 s.png --out s.jpg >/dev/null; echo "IMG-BEGIN $1"; base64 -i s.jpg | fold -w 4000 | sed 's/^/IMG:/'; echo "IMG-END"; }
+          B=com.kaloisi.JigsawPuzzle
+          xcodebuild -version; xcrun simctl launch $UDID $B; sleep 30; shot $T-1; xcrun simctl terminate $UDID $B
+          python3 seed.py "$D2" all; xcrun simctl launch $UDID $B
+          for k in $(seq 10 29); do xcrun simctl io $UDID screenshot f$k.png >/dev/null 2>&1; done; sleep 10; shot $T-2
+          for k in $(seq 10 29); do sips -Z 520 -s format jpeg -s formatOptions 50 f$k.png --out f.jpg >/dev/null; echo "IMG-BEGIN $T-f$k"; base64 -i f.jpg | fold -w 4000 | sed 's/^/IMG:/'; echo "IMG-END"; done
+          xcrun simctl terminate $UDID $B; SIMCTL_CHILD_AUTOSTART=1 xcrun simctl launch $UDID $B; sleep 40; shot $T-3
+        env: { D: "iPhone 1[78]", T: iphone }
+      - name: iPad
+        if: always()
+        run: |
+          set -e
+          UDID=$(xcrun simctl list devices available | grep "$D" | head -1 | grep -oE '[0-9A-F-]{36}'); xcrun simctl list devices available | grep "$D" | head -1
+          xcrun simctl boot $UDID &
+          xcodebuild build -quiet -project ios/JigsawPuzzle.xcodeproj -scheme JigsawPuzzle -configuration Debug -destination "platform=iOS Simulator,id=$UDID" -derivedDataPath dd CODE_SIGNING_ALLOWED=NO
+          xcrun simctl bootstatus $UDID
+          APP=$(ls -d dd/Build/Products/Debug-iphonesimulator/*.app); ls $APP | grep -c jpg
+          xcrun simctl install $UDID $APP
+          C=$(xcrun simctl get_app_container $UDID com.kaloisi.JigsawPuzzle data)
+          cat > seed.py <<'P'
+          import json,os,sys,hashlib,subprocess
+          d=sys.argv[1]; full=sys.argv[2]=='all'; os.makedirs(d,exist_ok=True)
+          rows=json.loads(subprocess.check_output(['curl','-s','https://puzzle.white-hat-de0d.workers.dev/all']))
+          want={'Leonardo da Vinci','Gustav Klimt','Rembrandt','Johannes Vermeer','Hiroshige','Interior','Religious','Pieter Bruegel the Elder'}
+          for n,r in enumerate(rows):
+              done=full or any(c['name'] in want for c in r['categories'])
+              if not done and n%9: continue
+              h=hashlib.sha256(r['url'].encode()).hexdigest()[:16]
+              json.dump(dict(version=1,image=r['url'],difficulty='normal',rows=1,cols=1,edges=dict(horizontal=[],vertical=[]),entities=[],elapsed=700,isCompleted=done,bestTime=700 if done else None,savedAt=1766900000000),open(f'{d}/puzzle-{h}-normal.json','w'))
+          P
+          D2="$C/Library/Application Support/SavedPuzzles"; python3 seed.py "$D2" some
+          shot() { xcrun simctl io $UDID screenshot s.png >/dev/null 2>&1; sips -Z 1300 -s format jpeg -s formatOptions 60 s.png --out s.jpg >/dev/null; echo "IMG-BEGIN $1"; base64 -i s.jpg | fold -w 4000 | sed 's/^/IMG:/'; echo "IMG-END"; }
+          B=com.kaloisi.JigsawPuzzle
+          xcodebuild -version; xcrun simctl launch $UDID $B; sleep 30; shot $T-1; xcrun simctl terminate $UDID $B
+          python3 seed.py "$D2" all; xcrun simctl launch $UDID $B
+          for k in $(seq 10 29); do xcrun simctl io $UDID screenshot f$k.png >/dev/null 2>&1; done; sleep 10; shot $T-2
+          for k in $(seq 10 29); do sips -Z 520 -s format jpeg -s formatOptions 50 f$k.png --out f.jpg >/dev/null; echo "IMG-BEGIN $T-f$k"; base64 -i f.jpg | fold -w 4000 | sed 's/^/IMG:/'; echo "IMG-END"; done
+          xcrun simctl terminate $UDID $B; SIMCTL_CHILD_AUTOSTART=1 xcrun simctl launch $UDID $B; sleep 40; shot $T-3
+        env: { D: "iPad Pro 13-inch", T: ipad }
