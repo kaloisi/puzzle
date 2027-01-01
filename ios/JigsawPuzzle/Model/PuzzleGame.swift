@@ -35,6 +35,7 @@ final class PuzzleGame {
     private(set) var elapsed = 0
     /// Fastest finishing time for this puzzle, from earlier plays (any device).
     private(set) var bestTime: Int?
+    /// The original painting is open over the board; the timer waits meanwhile.
     var showOriginal = false
     var multiSelectMode = false
     /// Changed to rebuild the board's touch surface, which resets its gesture recognizers.
@@ -285,7 +286,7 @@ final class PuzzleGame {
     // MARK: - Timer / pause
 
     func tick() {
-        if isPlaying {
+        if isPlaying, !showOriginal {
             elapsed += 1
             if hasSave { isDirty = true }
         }
