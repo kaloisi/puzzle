@@ -44,17 +44,24 @@ private struct AchievementPieces: View {
 
     /// Achievements whose piece was already put in, so that only new ones drop in.
     @State private var placed = Set(UserDefaults.standard.stringArray(forKey: Self.placedKey) ?? [])
-    @State private var pictures = AchievementPictures.shared.loaded
+    @State private var sprites: [String: UIImage]
     @Environment(\.displayScale) private var displayScale
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private static let placedKey = "StartScreenPlacedPieces"
 
+    init(layout: PuzzleLayout, completed: [Slot], spare: [PieceDefinition], total: Int) {
+        self.layout = layout
+        self.completed = completed
+        self.spare = spare
+        self.total = total
+        _sprites = State(initialValue: AchievementSprites.shared.sprites(for: layout.imageSize))
+    }
+
     var body: some View {
         let new = completed.filter { !placed.contains($0.id) }
         // All at once after the update to this version, so not one by one for a minute.
         let interval = min(0.15, 2 / Double(max(1, new.count)))
-        let pixels = (layout.pieces.first.map { max($0.bounds.width, $0.bounds.height) } ?? 0) * displayScale
         return ZStack {
             Canvas { context, _ in
                 for piece in layout.pieces {
@@ -69,9 +76,9 @@ private struct AchievementPieces: View {
             }
 
             ForEach(completed) { slot in
-                let picture = pictures[slot.achievement.imageName]
-                let isPlaced = placed.contains(slot.id) && picture != nil
-                pieceView(slot.piece, picture: picture)
+                let sprite = sprites[slot.id]
+                let isPlaced = placed.contains(slot.id) && sprite != nil
+                Image(uiImage: sprite ?? UIImage())
                     .scaleEffect(isPlaced || reduceMotion ? 1 : 1.8)
                     .rotationEffect(.degrees(isPlaced || reduceMotion ? 0 : (slot.piece.id.isMultiple(of: 2) ? 14 : -14)))
                     .opacity(isPlaced ? 1 : 0)
@@ -84,8 +91,8 @@ private struct AchievementPieces: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Achievement puzzle, \(completed.count) of \(total) pieces")
         .accessibilityValue(completed.map(\.achievement.name).joined(separator: ", "))
-        .task(id: completed.map(\.id)) {
-            pictures = await AchievementPictures.shared.load(completed.map(\.achievement.imageName), pixels: pixels)
+        .task(id: TaskID(size: layout.imageSize, completed: completed.map(\.id))) {
+            sprites = await AchievementSprites.shared.render(completed, size: layout.imageSize, scale: displayScale)
             guard !new.isEmpty else { return }
             try? await Task.sleep(for: .seconds(0.5))
             for slot in new {
@@ -98,56 +105,81 @@ private struct AchievementPieces: View {
         }
     }
 
-    private func pieceView(_ piece: PieceDefinition, picture: UIImage?) -> some View {
-        let shape = PieceShape(piece: piece)
-        return Group {
-            if let picture {
-                Image(uiImage: picture).resizable().scaledToFill()
+    private struct TaskID: Equatable {
+        let size: CGSize
+        let completed: [String]
+    }
+}
+
+/// Pieces cut out of the achievements' pictures, drawn once for a screen size and kept
+/// for the next time the start screen is shown. Like the pieces on the board, they are
+/// plain images then, which are cheap to show and move.
+@MainActor
+private final class AchievementSprites {
+    static let shared = AchievementSprites()
+    private var size: CGSize = .zero
+    private var sprites: [String: UIImage] = [:]
+
+    func sprites(for size: CGSize) -> [String: UIImage] {
+        size == self.size ? sprites : [:]
+    }
+
+    func render(_ slots: [Slot], size: CGSize, scale: CGFloat) async -> [String: UIImage] {
+        let existing = sprites(for: size)
+        let missing = slots.filter { existing[$0.id] == nil }
+        guard !missing.isEmpty else { return existing }
+        let new = await Task.detached(priority: .userInitiated) {
+            missing.map { ($0.id, Self.sprite($0, scale: scale)) }
+        }.value
+        let all = existing.merging(new) { $1 }
+        if !Task.isCancelled {
+            self.size = size
+            sprites = all
+        }
+        return all
+    }
+
+    private nonisolated static func sprite(_ slot: Slot, scale: CGFloat) -> UIImage {
+        // Room for the line around it.
+        let bounds = slot.piece.bounds.insetBy(dx: -1, dy: -1)
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = scale
+        format.opaque = false
+        return UIGraphicsImageRenderer(size: bounds.size, format: format).image { context in
+            let cg = context.cgContext
+            cg.translateBy(x: -bounds.minX, y: -bounds.minY)
+
+            cg.saveGState()
+            cg.addPath(slot.piece.path)
+            cg.clip()
+            if let picture = picture(slot.achievement.imageName, pixels: max(bounds.width, bounds.height) * scale) {
+                let fill = max(bounds.width / picture.size.width, bounds.height / picture.size.height)
+                let (width, height) = (picture.size.width * fill, picture.size.height * fill)
+                picture.draw(in: CGRect(x: bounds.midX - width / 2, y: bounds.midY - height / 2,
+                                        width: width, height: height))
             } else {
-                Color.puzzleAccent
+                cg.setFillColor(UIColor(Color.puzzleAccent).cgColor)
+                cg.fill(bounds)
+            }
+            cg.restoreGState()
+
+            // Light from the top left, like a cut edge.
+            cg.addPath(slot.piece.path)
+            cg.setLineWidth(1.5)
+            cg.replacePathWithStrokedPath()
+            cg.clip()
+            let colors = [UIColor(white: 1, alpha: 0.7).cgColor, UIColor(white: 0, alpha: 0.5).cgColor]
+            if let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: colors as CFArray, locations: nil) {
+                cg.drawLinearGradient(gradient, start: bounds.origin, end: CGPoint(x: bounds.maxX, y: bounds.maxY), options: [])
             }
         }
-        .frame(width: piece.bounds.width, height: piece.bounds.height)
-        .clipShape(shape)
-        // Light from the top left, like a cut edge.
-        .overlay(shape.stroke(LinearGradient(colors: [.white.opacity(0.7), .black.opacity(0.5)],
-                                             startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 1.5))
-    }
-}
-
-/// A piece's outline in a frame the size of its bounds.
-private struct PieceShape: Shape {
-    let piece: PieceDefinition
-
-    func path(in rect: CGRect) -> Path {
-        Path(piece.path).offsetBy(dx: rect.minX - piece.bounds.minX, dy: rect.minY - piece.bounds.minY)
-    }
-}
-
-/// The achievements' pictures, scaled down to the size of a piece and kept for the next
-/// time the start screen is shown.
-@MainActor
-private final class AchievementPictures {
-    static let shared = AchievementPictures()
-    private(set) var loaded: [String: UIImage] = [:]
-
-    func load(_ names: [String], pixels: CGFloat) async -> [String: UIImage] {
-        let missing = names.filter { loaded[$0] == nil }
-        if !missing.isEmpty {
-            let images = await Task.detached(priority: .userInitiated) {
-                missing.compactMap { name in Self.thumbnail(name, pixels: pixels).map { (name, $0) } }
-            }.value
-            loaded.merge(images) { $1 }
-        }
-        return loaded
     }
 
-    private nonisolated static func thumbnail(_ name: String, pixels: CGFloat) -> UIImage? {
+    private nonisolated static func picture(_ name: String, pixels: CGFloat) -> UIImage? {
         guard let url = Bundle.main.url(forResource: name, withExtension: nil),
               let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
         let options = [
             kCGImageSourceCreateThumbnailFromImageAlways: true,
-            kCGImageSourceShouldCacheImmediately: true,
             kCGImageSourceThumbnailMaxPixelSize: max(64, pixels)
         ] as CFDictionary
         return CGImageSourceCreateThumbnailAtIndex(source, 0, options).map { UIImage(cgImage: $0) }
