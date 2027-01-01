@@ -4,7 +4,10 @@ permissions: { contents: read }
 jobs:
   shots:
     runs-on: xcode-27
-    timeout-minutes: 40
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix: { include: [ { d: "iPhone 1[78]", t: iphone }, { d: "iPad Pro 13-inch", t: ipad } ] }
     steps:
       - uses: actions/checkout@v4
       - name: Build
@@ -31,65 +34,29 @@ jobs:
           shot() { lim 40 xcrun simctl io $U screenshot s.png >/dev/null 2>&1 && put s.png $1 1300 || echo "no picture $1"; }
           go() { lim 20 xcrun simctl terminate $U $B || true; lim 90 xcrun simctl launch $U $B; }
           L
-      - name: iphone boot
-        timeout-minutes: 6
-        if: always()
+      - name: boot
+        timeout-minutes: 10
         run: |
-          D="iPhone 1[78]"; . ./lib.sh
-          xcrun simctl boot $U; lim 280 xcrun simctl bootstatus $U; date
-      - name: iphone install
-        timeout-minutes: 4
-        if: always()
+          D="${{ matrix.d }}"; . ./lib.sh
+          xcrun simctl boot $U; lim 500 xcrun simctl bootstatus $U; date
+      - name: install
+        timeout-minutes: 8
         run: |
-          D="iPhone 1[78]"; . ./lib.sh
-          lim 120 xcrun simctl install $U dd/Build/Products/Debug-iphonesimulator/JigsawPuzzle.app
+          D="${{ matrix.d }}"; . ./lib.sh
+          lim 300 xcrun simctl install $U dd/Build/Products/Debug-iphonesimulator/JigsawPuzzle.app
           C=$(lim 60 xcrun simctl get_app_container $U $B data); echo "$C/Library/Application Support/SavedPuzzles" > d2; python3 seed.py "$(cat d2)" some
-      - name: iphone some
-        timeout-minutes: 3
-        if: always()
+      - name: some
+        timeout-minutes: 8
         run: |
-          D="iPhone 1[78]"; . ./lib.sh
-          go; sleep 20; shot iphone-1
-      - name: iphone all
-        timeout-minutes: 5
-        if: always()
+          D="${{ matrix.d }}"; . ./lib.sh
+          go; sleep 20; shot ${{ matrix.t }}-1
+      - name: all
+        timeout-minutes: 10
         run: |
-          D="iPhone 1[78]"; . ./lib.sh
-          python3 seed.py "$(cat d2)" all; go; for k in $(seq 10 29); do lim 10 xcrun simctl io $U screenshot f$k.png >/dev/null 2>&1; done; sleep 5; shot iphone-2; for k in $(seq 10 29); do [ -s f$k.png ] && put f$k.png iphone-f$k 520; rm -f f$k.png; done; true
-      - name: iphone board
-        timeout-minutes: 4
-        if: always()
+          D="${{ matrix.d }}"; . ./lib.sh
+          python3 seed.py "$(cat d2)" all; go; for k in $(seq 10 29); do lim 10 xcrun simctl io $U screenshot f$k.png >/dev/null 2>&1; done; sleep 5; shot ${{ matrix.t }}-2; for k in $(seq 10 29); do [ -s f$k.png ] && put f$k.png ${{ matrix.t }}-f$k 520; rm -f f$k.png; done; true
+      - name: board
+        timeout-minutes: 8
         run: |
-          D="iPhone 1[78]"; . ./lib.sh
-          export SIMCTL_CHILD_AUTOSTART=1; go; sleep 30; shot iphone-3; lim 60 xcrun simctl shutdown $U || true
-      - name: ipad boot
-        timeout-minutes: 6
-        if: always()
-        run: |
-          D="iPad Pro 13-inch"; . ./lib.sh
-          xcrun simctl boot $U; lim 280 xcrun simctl bootstatus $U; date
-      - name: ipad install
-        timeout-minutes: 4
-        if: always()
-        run: |
-          D="iPad Pro 13-inch"; . ./lib.sh
-          lim 120 xcrun simctl install $U dd/Build/Products/Debug-iphonesimulator/JigsawPuzzle.app
-          C=$(lim 60 xcrun simctl get_app_container $U $B data); echo "$C/Library/Application Support/SavedPuzzles" > d2; python3 seed.py "$(cat d2)" some
-      - name: ipad some
-        timeout-minutes: 3
-        if: always()
-        run: |
-          D="iPad Pro 13-inch"; . ./lib.sh
-          go; sleep 20; shot ipad-1
-      - name: ipad all
-        timeout-minutes: 5
-        if: always()
-        run: |
-          D="iPad Pro 13-inch"; . ./lib.sh
-          python3 seed.py "$(cat d2)" all; go; for k in $(seq 10 29); do lim 10 xcrun simctl io $U screenshot f$k.png >/dev/null 2>&1; done; sleep 5; shot ipad-2; for k in $(seq 10 29); do [ -s f$k.png ] && put f$k.png ipad-f$k 520; rm -f f$k.png; done; true
-      - name: ipad board
-        timeout-minutes: 4
-        if: always()
-        run: |
-          D="iPad Pro 13-inch"; . ./lib.sh
-          export SIMCTL_CHILD_AUTOSTART=1; go; sleep 30; shot ipad-3; lim 60 xcrun simctl shutdown $U || true
+          D="${{ matrix.d }}"; . ./lib.sh
+          export SIMCTL_CHILD_AUTOSTART=1; go; sleep 30; shot ${{ matrix.t }}-3; lim 60 xcrun simctl shutdown $U || true
