@@ -7,7 +7,6 @@ struct StartScreenView: View {
 
     /// Stored on the device, like the filters.
     @AppStorage("StartScreenDifficulty") private var difficulty: Difficulty = .normal
-    @State private var cardHeight: CGFloat = 0
     @State private var selectedImage: URL?
     @State private var showsAbout = false
     private var library: ImageLibrary { .shared }
@@ -27,13 +26,13 @@ struct StartScreenView: View {
             BoardBackground()
 
             GeometryReader { geo in
-                if cardHeight > 0 {
-                    AchievementWall(size: geo.size, card: cardFrame(in: geo.size))
-                }
+                AchievementPuzzleView(size: geo.size, cardWidth: cardWidth(for: geo.size))
+            }
+            .ignoresSafeArea()
 
+            GeometryReader { geo in
                 ScrollView {
                     card(width: cardWidth(for: geo.size))
-                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { cardHeight = $0 }
                         .frame(maxWidth: .infinity)
                         .frame(minHeight: geo.size.height)
                 }
@@ -64,7 +63,7 @@ struct StartScreenView: View {
                 .font(.system(size: 18, weight: .semibold))
                 .foregroundStyle(.white)
                 .frame(width: 44, height: 44)
-                .background(Color.black.opacity(0.35), in: Circle())
+                .background(Color.black.opacity(0.65), in: Circle())
                 .overlay(Circle().stroke(Color.white.opacity(0.2), lineWidth: 1))
                 .contentShape(Circle())
         }
@@ -80,20 +79,11 @@ struct StartScreenView: View {
         return max(0, min(preferred, size.width - 2 * outerPadding))
     }
 
-    /// The card's place on the screen, centered, before any scrolling.
-    private func cardFrame(in size: CGSize) -> CGRect {
-        let width = cardWidth(for: size)
-        // The measured height includes the outer padding.
-        let height = max(0, cardHeight - 2 * outerPadding)
-        return CGRect(x: (size.width - width) / 2, y: max(outerPadding, (size.height - height) / 2),
-                      width: width, height: height)
-    }
-
     private var outerPadding: CGFloat { isCompact ? 16 : 24 }
 
     private func card(width: CGFloat) -> some View {
         VStack(spacing: 28) {
-            Text("Jigsaw Puzzle")
+            Text("Gogh to Pieces")
                 .font(.system(size: 34, weight: .bold))
                 .foregroundStyle(.white)
 
@@ -133,7 +123,7 @@ struct StartScreenView: View {
         .padding(.horizontal, isCompact ? 20 : 40)
         .padding(.vertical, isCompact ? 24 : 36)
         .frame(width: width)
-        .background(Color.black.opacity(0.55), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .background(Color.black.opacity(0.78), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 20, style: .continuous)
                 .stroke(Color.white.opacity(0.1), lineWidth: 1)

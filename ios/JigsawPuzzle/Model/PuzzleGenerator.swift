@@ -25,9 +25,22 @@ struct PuzzleEdges: Codable, Equatable, Sendable {
     var vertical: [[Int8]]
 
     static func random(rows: Int, cols: Int) -> PuzzleEdges {
+        make(rows: rows, cols: cols) { _, _, _ in Bool.random() }
+    }
+
+    /// Irregular, but the same every time for the same grid.
+    static func fixed(rows: Int, cols: Int) -> PuzzleEdges {
+        make(rows: rows, cols: cols) { row, col, isVertical in
+            var hash = UInt64(row * 1009 + col * 2 + (isVertical ? 1 : 0)) &* 0x9E37_79B9_7F4A_7C15
+            hash = (hash ^ (hash >> 30)) &* 0xBF58_476D_1CE4_E5B9
+            return (hash ^ (hash >> 27)) & 1 == 0
+        }
+    }
+
+    private static func make(rows: Int, cols: Int, isTab: (_ row: Int, _ col: Int, _ isVertical: Bool) -> Bool) -> PuzzleEdges {
         PuzzleEdges(
-            horizontal: (0..<max(0, rows - 1)).map { _ in (0..<cols).map { _ in Bool.random() ? 1 : -1 } },
-            vertical: (0..<rows).map { _ in (0..<max(0, cols - 1)).map { _ in Bool.random() ? 1 : -1 } }
+            horizontal: (0..<max(0, rows - 1)).map { r in (0..<cols).map { c in isTab(r, c, false) ? 1 : -1 } },
+            vertical: (0..<rows).map { r in (0..<max(0, cols - 1)).map { c in isTab(r, c, true) ? 1 : -1 } }
         )
     }
 
@@ -58,11 +71,14 @@ enum PuzzleGenerator {
     static func makeLayout(imageSize: CGSize, pieceCount: Int, edges savedEdges: PuzzleEdges? = nil) -> PuzzleLayout {
         let imgW = Double(imageSize.width)
         let imgH = Double(imageSize.height)
-
-        // 1. Grid dimensions
         let cols = max(2, Int((Double(pieceCount) * imgW / imgH).squareRoot().rounded()))
         let rows = max(2, Int((Double(pieceCount) / Double(cols)).rounded()))
+        return makeLayout(imageSize: imageSize, rows: rows, cols: cols, edges: savedEdges)
+    }
 
+    /// The same with a given grid.
+    static func makeLayout(imageSize: CGSize, rows: Int, cols: Int, edges savedEdges: PuzzleEdges? = nil) -> PuzzleLayout {
+        // 1. Cell size
         let cellW = imageSize.width / CGFloat(cols)
         let cellH = imageSize.height / CGFloat(rows)
         let tabSize = min(cellW, cellH) * 0.3
