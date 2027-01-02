@@ -105,24 +105,27 @@ to its Wikimedia Commons page. Almost all are public domain or CC0. Photos under
 license that requires credit are listed in `Model/PaintingCredit.swift`: before adding
 a painting to the database, read the license on its file page and add it there if needed.
 
-## Achievements
+## Rewards
 
-Every painter, and every type with 3 or more paintings, has a Game Center
-achievement. It fills up as paintings are finished, on any difficulty, and is
-completed when all of them are. Paintings finished earlier count too. The
-background of the start screen is a jigsaw puzzle with one piece per achievement: each
-completed achievement adds its picture, always in the same place for a given screen size.
+Every painter, and every type with 3 or more paintings, has three rewards: Easy, Normal
+and Hard. A reward is earned by finishing all the category's paintings at that level or a
+harder one, and stays earned when paintings are added. The trophy button on the start
+screen lists them. The background of the start screen is a jigsaw puzzle with one piece
+per category: its first reward adds the picture, always in the same place for a given
+screen size, and the edge is bronze, silver or gold for the hardest level.
 
-The app works out the progress from the painting list
-(`Model/CategoryAchievement.swift`). The achievements themselves are created in
-App Store Connect by the **Game Center** workflow
-(`.github/workflows/game-center.yml`, `game-center/sync-achievements.mjs`), using
-the same secrets as TestFlight. On `main` it adds what is missing; on a branch it
-only shows it. When there is a new painter, or another type reaches 3 paintings, add its picture
-(512 × 512 JPEG) to `JigsawPuzzle/Achievements` and merge, or run the workflow by hand.
+Rewards are worked out from the saved puzzles and the painting list
+(`Model/RewardCategory.swift`) and stored on the device and in iCloud's key-value store
+(`Persistence/RewardStore.swift`), so they don't need Game Center. When there is a new
+painter, or another type reaches 3 paintings, add its picture (512 × 512 JPEG) to
+`JigsawPuzzle/Rewards`.
 
-Before the first App Store release with achievements, add them to the app version
-under *Game Center* in App Store Connect.
+They replace Game Center achievements, which didn't look at the level. A completed
+achievement becomes the reward for Normal (and Easy). The app no longer reports
+achievements, but still reads them at launch to move them over. Once every device has
+run this version, delete them in App Store Connect, and then
+`migrateGameCenterAchievements` can go. Don't add them to an app version: an achievement
+that has been released can't be deleted.
 
 ## iPhone
 

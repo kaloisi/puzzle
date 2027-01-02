@@ -33,10 +33,12 @@ struct RootView: View {
             }
         }
         .animation(.easeInOut(duration: 0.25), value: config?.id)
+        .overlay { RewardBanner() }
         .preferredColorScheme(.dark)
         .onChange(of: filter) { _, newValue in newValue.save() }
         .task { await ImageLibrary.shared.refresh() }
         .task {
+            RewardStore.shared.start()
             // Sign in to Game Center and sync saved puzzles between devices.
             GameStore.shared.authenticate()
         }

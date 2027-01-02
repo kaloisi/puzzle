@@ -1,8 +1,8 @@
 import CoreGraphics
 import Foundation
 
-/// The grid of the start screen's puzzle: one piece per achievement, filling the screen.
-struct AchievementGrid: Equatable {
+/// The grid of the start screen's puzzle: one piece per category, filling the screen.
+struct RewardGrid: Equatable {
     let rows: Int
     let cols: Int
     /// Cell indices (row by row) in the order in which they are given out: those that
@@ -41,9 +41,9 @@ struct AchievementGrid: Equatable {
             .map(\.cell)
     }
 
-    /// Achievements in the order in which they get a slot: those with the fewest paintings,
+    /// Categories in the order in which they get a slot: those with the fewest paintings,
     /// which are completed first, get the most visible ones.
-    static func order(_ achievements: [CategoryAchievement]) -> [CategoryAchievement] {
-        achievements.sorted { ($0.total, $0.id) < ($1.total, $1.id) }
+    static func order(_ categories: [RewardCategory]) -> [RewardCategory] {
+        categories.sorted { ($0.total, $0.id) < ($1.total, $1.id) }
     }
 }

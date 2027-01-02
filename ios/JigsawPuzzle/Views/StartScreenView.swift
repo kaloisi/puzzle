@@ -9,6 +9,7 @@ struct StartScreenView: View {
     @AppStorage("StartScreenDifficulty") private var difficulty: Difficulty = .normal
     @State private var selectedImage: URL?
     @State private var showsAbout = false
+    @State private var showsRewards = false
     private var library: ImageLibrary { .shared }
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     private let store = GameStore.shared
@@ -26,7 +27,7 @@ struct StartScreenView: View {
             BoardBackground()
 
             GeometryReader { geo in
-                AchievementPuzzleView(size: geo.size, cardWidth: cardWidth(for: geo.size))
+                RewardPuzzleView(size: geo.size, cardWidth: cardWidth(for: geo.size))
             }
             .ignoresSafeArea()
 
@@ -39,9 +40,10 @@ struct StartScreenView: View {
                 .scrollBounceBehavior(.basedOnSize)
             }
         }
-        .overlay(alignment: .topTrailing) { aboutButton }
+        .overlay(alignment: .topTrailing) { cornerButtons }
         .sheet(isPresented: $showsAbout) { AboutView() }
-        .onChange(of: showsAbout) { _, isShown in
+        .sheet(isPresented: $showsRewards) { RewardsView() }
+        .onChange(of: showsAbout || showsRewards) { _, isShown in
             // It would float above the sheet.
             GKAccessPoint.shared.isActive = !isShown
         }
@@ -55,11 +57,18 @@ struct StartScreenView: View {
         }
     }
 
-    private var aboutButton: some View {
-        Button {
-            showsAbout = true
-        } label: {
-            Image(systemName: "info")
+    private var cornerButtons: some View {
+        HStack(spacing: 10) {
+            cornerButton("Rewards", icon: "trophy.fill") { showsRewards = true }
+            cornerButton("About", icon: "info") { showsAbout = true }
+        }
+        .padding(.top, 8)
+        .padding(.trailing, 16)
+    }
+
+    private func cornerButton(_ title: String, icon: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: icon)
                 .font(.system(size: 18, weight: .semibold))
                 .foregroundStyle(.white)
                 .frame(width: 44, height: 44)
@@ -68,9 +77,7 @@ struct StartScreenView: View {
                 .contentShape(Circle())
         }
         .buttonStyle(.plain)
-        .padding(.top, 8)
-        .padding(.trailing, 16)
-        .accessibilityLabel("About")
+        .accessibilityLabel(title)
     }
 
     private func cardWidth(for size: CGSize) -> CGFloat {

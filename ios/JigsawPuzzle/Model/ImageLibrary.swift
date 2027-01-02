@@ -69,7 +69,7 @@ final class ImageLibrary {
             isListCurrent = true
             ImageCache.saveList(list)
             ImageCache.saveLabels(labels)
-            AchievementReporter.shared.update()
+            RewardStore.shared.update()
         } catch {
             isOffline = true
         }

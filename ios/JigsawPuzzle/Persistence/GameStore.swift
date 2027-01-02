@@ -83,9 +83,9 @@ final class GameStore {
         return summaries[key]
     }
 
-    /// Whether the painting was ever completed, on any difficulty. Replaying it doesn't undo that.
-    func isFinished(imageURL: URL) -> Bool {
-        Difficulty.allCases.contains {
+    /// The hardest level at which the painting was ever completed. Replaying it doesn't undo that.
+    func finishedLevel(imageURL: URL) -> Difficulty? {
+        Difficulty.allCases.last {
             guard let saved = summary(imageURL: imageURL, difficulty: $0) else { return false }
             return saved.isCompleted || saved.bestTime != nil
         }
@@ -102,24 +102,23 @@ final class GameStore {
                     return
                 }
                 store.isGameCenterEnabled = GKLocalPlayer.local.isAuthenticated
-                AchievementReporter.shared.playerChanged()
                 if store.isGameCenterEnabled {
                     await store.syncAll()
-                    AchievementReporter.shared.update()
+                    RewardStore.shared.update()
+                    await RewardStore.shared.migrateGameCenterAchievements()
                 }
             }
         }
     }
 
     /// Sends and fetches whatever couldn't be while offline or in the background:
-    /// the painting list, saved puzzles and achievements.
+    /// the painting list and saved puzzles.
     func catchUp() async {
-        // Achievements need the current list; getting it reports them too.
         if !ImageLibrary.shared.isListCurrent || ImageLibrary.shared.isOffline {
             Task { await ImageLibrary.shared.refresh() }
         }
         await syncAll()
-        AchievementReporter.shared.update()
+        RewardStore.shared.update()
     }
 
     /// The saved game for `key`, after checking Game Center for a newer copy
@@ -142,7 +141,7 @@ final class GameStore {
         }
         writeLocal(puzzle)
         scheduleUpload(puzzle.key, delay: uploadNow ? .zero : Self.uploadDelay)
-        if puzzle.isCompleted { AchievementReporter.shared.update() }
+        if puzzle.isCompleted { RewardStore.shared.update(announce: true) }
     }
 
     // MARK: - Local files
