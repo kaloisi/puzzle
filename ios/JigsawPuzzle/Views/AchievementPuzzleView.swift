@@ -44,7 +44,8 @@ private struct AchievementPieces: View {
 
     /// Achievements whose piece was already put in, so that only new ones drop in.
     @State private var placed = Set(UserDefaults.standard.stringArray(forKey: Self.placedKey) ?? [])
-    @State private var sprites: [String: UIImage]
+    /// May still be those of the previous screen size right after the screen turns.
+    @State private var sprites: SpriteSet
     @Environment(\.displayScale) private var displayScale
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -55,7 +56,7 @@ private struct AchievementPieces: View {
         self.completed = completed
         self.spare = spare
         self.total = total
-        _sprites = State(initialValue: AchievementSprites.shared.sprites(for: layout.imageSize))
+        _sprites = State(initialValue: AchievementSprites.shared.current)
     }
 
     var body: some View {
@@ -76,7 +77,7 @@ private struct AchievementPieces: View {
             }
 
             ForEach(completed) { slot in
-                let sprite = sprites[slot.id]
+                let sprite = sprites.images(for: layout.imageSize)[slot.id]
                 let isPlaced = placed.contains(slot.id) && sprite != nil
                 Image(uiImage: sprite ?? UIImage())
                     .scaleEffect(isPlaced || reduceMotion ? 1 : 1.8)
@@ -92,7 +93,10 @@ private struct AchievementPieces: View {
         .accessibilityLabel("Achievement puzzle, \(completed.count) of \(total) pieces")
         .accessibilityValue(completed.map(\.achievement.name).joined(separator: ", "))
         .task(id: TaskID(size: layout.imageSize, completed: completed.map(\.id))) {
-            sprites = await AchievementSprites.shared.render(completed, size: layout.imageSize, scale: displayScale)
+            let rendered = await AchievementSprites.shared.render(completed, size: layout.imageSize, scale: displayScale)
+            // When the screen turned meanwhile, these pieces no longer fit the grid.
+            guard !Task.isCancelled else { return }
+            sprites = rendered
             guard !new.isEmpty else { return }
             try? await Task.sleep(for: .seconds(0.5))
             for slot in new {
@@ -111,31 +115,41 @@ private struct AchievementPieces: View {
     }
 }
 
+/// The pieces' images for one screen size. They fit no other size, because the grid
+/// has other cells then.
+private struct SpriteSet {
+    var size: CGSize = .zero
+    var images: [String: UIImage] = [:]
+
+    func images(for size: CGSize) -> [String: UIImage] {
+        size == self.size ? images : [:]
+    }
+}
+
 /// Pieces cut out of the achievements' pictures, drawn once for a screen size and kept
 /// for the next time the start screen is shown. Like the pieces on the board, they are
 /// plain images then, which are cheap to show and move.
 @MainActor
 private final class AchievementSprites {
     static let shared = AchievementSprites()
-    private var size: CGSize = .zero
-    private var sprites: [String: UIImage] = [:]
+    private(set) var current = SpriteSet()
 
-    func sprites(for size: CGSize) -> [String: UIImage] {
-        size == self.size ? sprites : [:]
-    }
-
-    func render(_ slots: [Slot], size: CGSize, scale: CGFloat) async -> [String: UIImage] {
-        let existing = sprites(for: size)
+    /// Incomplete when the task is cancelled.
+    func render(_ slots: [Slot], size: CGSize, scale: CGFloat) async -> SpriteSet {
+        let existing = current.images(for: size)
         let missing = slots.filter { existing[$0.id] == nil }
-        guard !missing.isEmpty else { return existing }
-        let new = await Task.detached(priority: .userInitiated) {
-            missing.map { ($0.id, Self.sprite($0, scale: scale)) }
-        }.value
-        let all = existing.merging(new) { $1 }
-        if !Task.isCancelled {
-            self.size = size
-            sprites = all
+        guard !missing.isEmpty else { return SpriteSet(size: size, images: existing) }
+        let drawing = Task.detached(priority: .userInitiated) {
+            var images: [String: UIImage] = [:]
+            for slot in missing {
+                guard !Task.isCancelled else { break }
+                images[slot.id] = Self.sprite(slot, scale: scale)
+            }
+            return images
         }
+        let new = await withTaskCancellationHandler { await drawing.value } onCancel: { drawing.cancel() }
+        let all = SpriteSet(size: size, images: existing.merging(new) { $1 })
+        if !Task.isCancelled { current = all }
         return all
     }
 
