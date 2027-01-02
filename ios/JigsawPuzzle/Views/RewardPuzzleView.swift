@@ -1,49 +1,49 @@
 import ImageIO
 import SwiftUI
 
-/// The start screen's background: a jigsaw puzzle with a piece for every achievement.
-/// Completing an achievement adds its picture; the other pieces are only outlined.
-struct AchievementPuzzleView: View {
+/// The start screen's background: a jigsaw puzzle with a piece for every painter and
+/// type of painting. Its first reward adds the picture, and the edge shows the hardest
+/// level: bronze, silver or gold. The other pieces are only outlined.
+struct RewardPuzzleView: View {
     let size: CGSize
     let cardWidth: CGFloat
 
-    /// Finished on this device's records, or already earned in Game Center: an earned
-    /// achievement stays, also when its category gets new paintings.
-    private func isCompleted(_ achievement: CategoryAchievement) -> Bool {
-        achievement.isCompleted || AchievementReporter.shared.isEarned(achievement.id)
-    }
-
     var body: some View {
-        let achievements = AchievementGrid.order(
-            CategoryAchievement.all(labels: ImageLibrary.shared.labels) { GameStore.shared.isFinished(imageURL: $0) }
-        )
-        if let grid = AchievementGrid(count: achievements.count, size: size, cardWidth: cardWidth) {
+        let categories = RewardGrid.order(RewardCategory.all(labels: ImageLibrary.shared.labels) { _ in nil })
+        if let grid = RewardGrid(count: categories.count, size: size, cardWidth: cardWidth) {
             let layout = PuzzleGenerator.makeLayout(imageSize: size, rows: grid.rows, cols: grid.cols,
                                                     edges: .fixed(rows: grid.rows, cols: grid.cols))
-            let slots = zip(achievements, grid.slots).map { Slot(achievement: $0, piece: layout.pieces[$1]) }
-            AchievementPieces(layout: layout, completed: slots.filter { isCompleted($0.achievement) },
+            let slots = zip(categories, grid.slots).map {
+                Slot(category: $0, level: RewardStore.shared.level(of: $0.id), piece: layout.pieces[$1])
+            }
+            RewardPieces(layout: layout, completed: slots.filter { $0.level != nil },
                               spare: grid.slots.dropFirst(slots.count).map { layout.pieces[$0] }, total: slots.count)
         }
     }
 }
 
 private struct Slot: Identifiable {
-    let achievement: CategoryAchievement
+    let category: RewardCategory
+    let level: Difficulty?
     let piece: PieceDefinition
-    var id: String { achievement.id }
+    var id: String { category.id }
+    /// A new level changes the edge.
+    var spriteID: String { "\(id) \(level?.rawValue ?? "")" }
 }
 
 /// Draws the puzzle. Separate, so that the progress of all paintings is not worked out
 /// again for every piece that drops in.
-private struct AchievementPieces: View {
+private struct RewardPieces: View {
     let layout: PuzzleLayout
     let completed: [Slot]
-    /// Cells without an achievement.
+    /// Cells without a category.
     let spare: [PieceDefinition]
     let total: Int
 
-    /// Achievements whose piece was already put in, so that only new ones drop in.
-    @State private var placed = Set(UserDefaults.standard.stringArray(forKey: Self.placedKey) ?? [])
+    /// Categories whose piece was already put in, so that only new ones drop in.
+    @State private var placed = Set((UserDefaults.standard.stringArray(forKey: Self.placedKey) ?? [])
+        // Versions with achievements stored their IDs.
+        .map { LegacyAchievements.category(of: $0) ?? $0 })
     /// May still be those of the previous screen size right after the screen turns.
     @State private var sprites: SpriteSet
     @Environment(\.displayScale) private var displayScale
@@ -56,7 +56,7 @@ private struct AchievementPieces: View {
         self.completed = completed
         self.spare = spare
         self.total = total
-        _sprites = State(initialValue: AchievementSprites.shared.current)
+        _sprites = State(initialValue: RewardSprites.shared.current)
     }
 
     var body: some View {
@@ -69,7 +69,7 @@ private struct AchievementPieces: View {
                     context.fill(Path(piece.path), with: .color(.black.opacity(0.12)))
                     context.stroke(Path(piece.path), with: .color(.white.opacity(0.14)), lineWidth: 1)
                 }
-                // The grid has a few more cells than achievements. Those are always there.
+                // The grid has a few more cells than categories. Those are always there.
                 for piece in spare {
                     context.fill(Path(piece.path), with: .color(.puzzleAccentDark))
                     context.stroke(Path(piece.path), with: .color(.white.opacity(0.4)), lineWidth: 1)
@@ -77,7 +77,7 @@ private struct AchievementPieces: View {
             }
 
             ForEach(completed) { slot in
-                let sprite = sprites.images(for: layout.imageSize)[slot.id]
+                let sprite = sprites.images(for: layout.imageSize)[slot.spriteID]
                 let isPlaced = placed.contains(slot.id) && sprite != nil
                 Image(uiImage: sprite ?? UIImage())
                     .scaleEffect(isPlaced || reduceMotion ? 1 : 1.8)
@@ -90,10 +90,10 @@ private struct AchievementPieces: View {
         .clipped()
         .allowsHitTesting(false)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Achievement puzzle, \(completed.count) of \(total) pieces")
-        .accessibilityValue(completed.map(\.achievement.name).joined(separator: ", "))
-        .task(id: TaskID(size: layout.imageSize, completed: completed.map(\.id))) {
-            let rendered = await AchievementSprites.shared.render(completed, size: layout.imageSize, scale: displayScale)
+        .accessibilityLabel("Reward puzzle, \(completed.count) of \(total) pieces")
+        .accessibilityValue(completed.map(\.category.name).joined(separator: ", "))
+        .task(id: TaskID(size: layout.imageSize, completed: completed.map(\.spriteID))) {
+            let rendered = await RewardSprites.shared.render(completed, size: layout.imageSize, scale: displayScale)
             // When the screen turned meanwhile, these pieces no longer fit the grid.
             guard !Task.isCancelled else { return }
             sprites = rendered
@@ -126,24 +126,24 @@ private struct SpriteSet {
     }
 }
 
-/// Pieces cut out of the achievements' pictures, drawn once for a screen size and kept
+/// Pieces cut out of the categories' pictures, drawn once for a screen size and kept
 /// for the next time the start screen is shown. Like the pieces on the board, they are
 /// plain images then, which are cheap to show and move.
 @MainActor
-private final class AchievementSprites {
-    static let shared = AchievementSprites()
+private final class RewardSprites {
+    static let shared = RewardSprites()
     private(set) var current = SpriteSet()
 
     /// Incomplete when the task is cancelled.
     func render(_ slots: [Slot], size: CGSize, scale: CGFloat) async -> SpriteSet {
         let existing = current.images(for: size)
-        let missing = slots.filter { existing[$0.id] == nil }
+        let missing = slots.filter { existing[$0.spriteID] == nil }
         guard !missing.isEmpty else { return SpriteSet(size: size, images: existing) }
         let drawing = Task.detached(priority: .userInitiated) {
             var images: [String: UIImage] = [:]
             for slot in missing {
                 guard !Task.isCancelled else { break }
-                images[slot.id] = Self.sprite(slot, scale: scale)
+                images[slot.spriteID] = Self.sprite(slot, scale: scale)
             }
             return images
         }
@@ -155,7 +155,7 @@ private final class AchievementSprites {
 
     private nonisolated static func sprite(_ slot: Slot, scale: CGFloat) -> UIImage {
         // Room for the line around it.
-        let bounds = slot.piece.bounds.insetBy(dx: -1, dy: -1)
+        let bounds = slot.piece.bounds.insetBy(dx: -2, dy: -2)
         let format = UIGraphicsImageRendererFormat()
         format.scale = scale
         format.opaque = false
@@ -166,7 +166,7 @@ private final class AchievementSprites {
             cg.saveGState()
             cg.addPath(slot.piece.path)
             cg.clip()
-            if let picture = picture(slot.achievement.imageName, pixels: max(bounds.width, bounds.height) * scale) {
+            if let picture = picture(slot.category.imageName, pixels: max(bounds.width, bounds.height) * scale) {
                 let fill = max(bounds.width / picture.size.width, bounds.height / picture.size.height)
                 let (width, height) = (picture.size.width * fill, picture.size.height * fill)
                 picture.draw(in: CGRect(x: bounds.midX - width / 2, y: bounds.midY - height / 2,
@@ -177,12 +177,13 @@ private final class AchievementSprites {
             }
             cg.restoreGState()
 
-            // Light from the top left, like a cut edge.
+            // The level's metal, with light from the top left.
+            let metal = UIColor(slot.level?.rewardColor ?? .white)
             cg.addPath(slot.piece.path)
-            cg.setLineWidth(1.5)
+            cg.setLineWidth(3)
             cg.replacePathWithStrokedPath()
             cg.clip()
-            let colors = [UIColor(white: 1, alpha: 0.7).cgColor, UIColor(white: 0, alpha: 0.5).cgColor]
+            let colors = [metal.cgColor, metal.darker.cgColor]
             if let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: colors as CFArray, locations: nil) {
                 cg.drawLinearGradient(gradient, start: bounds.origin, end: CGPoint(x: bounds.maxX, y: bounds.maxY), options: [])
             }
@@ -197,5 +198,13 @@ private final class AchievementSprites {
             kCGImageSourceThumbnailMaxPixelSize: max(64, pixels)
         ] as CFDictionary
         return CGImageSourceCreateThumbnailAtIndex(source, 0, options).map { UIImage(cgImage: $0) }
+    }
+}
+
+private extension UIColor {
+    var darker: UIColor {
+        var (h, s, b, a): (CGFloat, CGFloat, CGFloat, CGFloat) = (0, 0, 0, 0)
+        getHue(&h, saturation: &s, brightness: &b, alpha: &a)
+        return UIColor(hue: h, saturation: s, brightness: b * 0.6, alpha: a)
     }
 }

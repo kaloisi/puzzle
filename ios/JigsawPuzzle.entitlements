@@ -12,6 +12,9 @@
 	<array>
 		<string>CloudDocuments</string>
 	</array>
+	<!-- Written out, as testflight.sh signs with this file as it is. -->
+	<key>com.apple.developer.ubiquity-kvstore-identifier</key>
+	<string>FYJ656JAAY.com.kaloisi.JigsawPuzzle</string>
 	<key>com.apple.developer.ubiquity-container-identifiers</key>
 	<array>
 		<string>iCloud.com.kaloisi.JigsawPuzzle</string>

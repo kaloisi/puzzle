@@ -28,7 +28,7 @@ final class ImageLibrary {
     private(set) var labels: [URL: PaintingLabels] = [:]
     /// Paintings with a local copy.
     private(set) var cached: Set<URL> = []
-    /// Whether the last check of the image service failed.
+    /// Whether only paintings with a local copy can be played.
     private(set) var isOffline = false
     /// Whether `images` and `labels` came from the image service since launch.
     private(set) var isListCurrent = false
@@ -69,9 +69,12 @@ final class ImageLibrary {
             isListCurrent = true
             ImageCache.saveList(list)
             ImageCache.saveLabels(labels)
-            AchievementReporter.shared.update()
+            RewardStore.shared.update()
         } catch {
-            isOffline = true
+            // After a stalled or refused request the paintings in the stored list may
+            // still load. Without a connection only those with a local copy do.
+            let noConnection: [URLError.Code] = [.notConnectedToInternet, .dataNotAllowed, .internationalRoamingOff]
+            isOffline = images == nil || (error as? URLError).map { noConnection.contains($0.code) } == true
         }
     }
 
