@@ -111,8 +111,9 @@ Every painter, and every type with 3 or more paintings, has three rewards: Easy,
 and Hard. A reward is earned by finishing all the category's paintings at that level or a
 harder one, and stays earned when paintings are added. The trophy button on the start
 screen lists them. The background of the start screen is a jigsaw puzzle with one piece
-per category: its first reward adds the picture, always in the same place for a given
-screen size, and the edge is bronze, silver or gold for the hardest level.
+per category. It shows the rewards for the selected level: an earned one adds the
+picture, always in the same place for a given screen size, with a bronze (Easy), silver
+(Normal) or gold (Hard) edge.
 
 Rewards are worked out from the saved puzzles and the painting list
 (`Model/RewardCategory.swift`) and stored on the device and in iCloud's key-value store

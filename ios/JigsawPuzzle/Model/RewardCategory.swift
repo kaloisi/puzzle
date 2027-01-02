@@ -77,11 +77,6 @@ struct EarnedRewards: Equatable, Sendable {
 
     init(dates: [String: Date] = [:]) { self.dates = dates }
 
-    /// The hardest level earned.
-    func level(of category: String) -> Difficulty? {
-        Difficulty.allCases.last { dates[Self.id(category, $0)] != nil }
-    }
-
     /// Adds the category's reward for `level` and those for easier levels. Returns
     /// whether `level` is new.
     @discardableResult

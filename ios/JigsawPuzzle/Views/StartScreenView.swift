@@ -27,7 +27,7 @@ struct StartScreenView: View {
             BoardBackground()
 
             GeometryReader { geo in
-                RewardPuzzleView(size: geo.size, cardWidth: cardWidth(for: geo.size))
+                RewardPuzzleView(level: difficulty, size: geo.size, cardWidth: cardWidth(for: geo.size))
             }
             .ignoresSafeArea()
 

@@ -49,9 +49,6 @@ final class RewardStore {
         update()
     }
 
-    /// The category's hardest reward.
-    func level(of category: String) -> Difficulty? { earned.level(of: category) }
-
     /// Progress of every category.
     var categories: [RewardCategory] {
         RewardCategory.all(labels: ImageLibrary.shared.labels) { GameStore.shared.finishedLevel(imageURL: $0) }

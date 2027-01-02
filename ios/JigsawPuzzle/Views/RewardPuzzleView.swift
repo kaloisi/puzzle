@@ -2,9 +2,10 @@ import ImageIO
 import SwiftUI
 
 /// The start screen's background: a jigsaw puzzle with a piece for every painter and
-/// type of painting. Its first reward adds the picture, and the edge shows the hardest
-/// level: bronze, silver or gold. The other pieces are only outlined.
+/// type of painting. It shows the rewards for the selected level: an earned one adds the
+/// picture, with an edge in bronze, silver or gold. The other pieces are only outlined.
 struct RewardPuzzleView: View {
+    let level: Difficulty
     let size: CGSize
     let cardWidth: CGFloat
 
@@ -14,36 +15,37 @@ struct RewardPuzzleView: View {
             let layout = PuzzleGenerator.makeLayout(imageSize: size, rows: grid.rows, cols: grid.cols,
                                                     edges: .fixed(rows: grid.rows, cols: grid.cols))
             let slots = zip(categories, grid.slots).map {
-                Slot(category: $0, level: RewardStore.shared.level(of: $0.id), piece: layout.pieces[$1])
+                Slot(category: $0, level: level, piece: layout.pieces[$1])
             }
-            RewardPieces(layout: layout, completed: slots.filter { $0.level != nil },
-                              spare: grid.slots.dropFirst(slots.count).map { layout.pieces[$0] }, total: slots.count)
+            RewardPieces(layout: layout, level: level,
+                         completed: slots.filter { RewardStore.shared.earned.dates[$0.rewardID] != nil },
+                         spare: grid.slots.dropFirst(slots.count).map { layout.pieces[$0] }, total: slots.count)
         }
     }
 }
 
 private struct Slot: Identifiable {
     let category: RewardCategory
-    let level: Difficulty?
+    let level: Difficulty
     let piece: PieceDefinition
     var id: String { category.id }
-    /// A new level changes the edge.
-    var spriteID: String { "\(id) \(level?.rawValue ?? "")" }
+    /// Also the ID of its image, as each level has another edge.
+    var rewardID: String { EarnedRewards.id(category.id, level) }
 }
 
 /// Draws the puzzle. Separate, so that the progress of all paintings is not worked out
 /// again for every piece that drops in.
 private struct RewardPieces: View {
     let layout: PuzzleLayout
+    let level: Difficulty
     let completed: [Slot]
     /// Cells without a category.
     let spare: [PieceDefinition]
     let total: Int
 
-    /// Categories whose piece was already put in, so that only new ones drop in.
+    /// Rewards whose piece was already put in, so that only new ones drop in.
     @State private var placed = Set((UserDefaults.standard.stringArray(forKey: Self.placedKey) ?? [])
-        // Versions with achievements stored their IDs.
-        .map { LegacyAchievements.category(of: $0) ?? $0 })
+        .flatMap(Self.rewardIDs))
     /// May still be those of the previous screen size right after the screen turns.
     @State private var sprites: SpriteSet
     @Environment(\.displayScale) private var displayScale
@@ -51,8 +53,17 @@ private struct RewardPieces: View {
 
     private static let placedKey = "StartScreenPlacedPieces"
 
-    init(layout: PuzzleLayout, completed: [Slot], spare: [PieceDefinition], total: Int) {
+    /// Earlier versions stored a category or its achievement, which are rewards up to Normal now.
+    private static func rewardIDs(stored id: String) -> [String] {
+        if Difficulty.allCases.contains(where: { id.hasSuffix(".\($0.rawValue)") }) { return [id] }
+        return LegacyAchievements.level.andEasier.map {
+            EarnedRewards.id(LegacyAchievements.category(of: id) ?? id, $0)
+        }
+    }
+
+    init(layout: PuzzleLayout, level: Difficulty, completed: [Slot], spare: [PieceDefinition], total: Int) {
         self.layout = layout
+        self.level = level
         self.completed = completed
         self.spare = spare
         self.total = total
@@ -60,7 +71,7 @@ private struct RewardPieces: View {
     }
 
     var body: some View {
-        let new = completed.filter { !placed.contains($0.id) }
+        let new = completed.filter { !placed.contains($0.rewardID) }
         // All at once after the update to this version, so not one by one for a minute.
         let interval = min(0.15, 2 / Double(max(1, new.count)))
         return ZStack {
@@ -77,22 +88,27 @@ private struct RewardPieces: View {
             }
 
             ForEach(completed) { slot in
-                let sprite = sprites.images(for: layout.imageSize)[slot.spriteID]
-                let isPlaced = placed.contains(slot.id) && sprite != nil
+                let images = sprites.images(for: layout.imageSize)
+                // Right after choosing another level: with the edge of the last one.
+                let sprite = images[slot.rewardID]
+                    ?? Difficulty.allCases.lazy.compactMap { images[EarnedRewards.id(slot.id, $0)] }.first
+                let isPlaced = placed.contains(slot.rewardID) && sprite != nil
                 Image(uiImage: sprite ?? UIImage())
                     .scaleEffect(isPlaced || reduceMotion ? 1 : 1.8)
                     .rotationEffect(.degrees(isPlaced || reduceMotion ? 0 : (slot.piece.id.isMultiple(of: 2) ? 14 : -14)))
                     .opacity(isPlaced ? 1 : 0)
+                    .transition(.opacity)
                     .position(x: slot.piece.bounds.midX, y: slot.piece.bounds.midY)
             }
         }
         .frame(width: layout.imageSize.width, height: layout.imageSize.height)
         .clipped()
+        .animation(.easeInOut(duration: 0.3), value: level)
         .allowsHitTesting(false)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Reward puzzle, \(completed.count) of \(total) pieces")
+        .accessibilityLabel("Reward puzzle, \(level.title), \(completed.count) of \(total) pieces")
         .accessibilityValue(completed.map(\.category.name).joined(separator: ", "))
-        .task(id: TaskID(size: layout.imageSize, completed: completed.map(\.spriteID))) {
+        .task(id: TaskID(size: layout.imageSize, completed: completed.map(\.rewardID))) {
             let rendered = await RewardSprites.shared.render(completed, size: layout.imageSize, scale: displayScale)
             // When the screen turned meanwhile, these pieces no longer fit the grid.
             guard !Task.isCancelled else { return }
@@ -101,7 +117,7 @@ private struct RewardPieces: View {
             try? await Task.sleep(for: .seconds(0.5))
             for slot in new {
                 guard !Task.isCancelled else { return }
-                withAnimation(.spring(duration: 0.55, bounce: 0.25)) { _ = placed.insert(slot.id) }
+                withAnimation(.spring(duration: 0.55, bounce: 0.25)) { _ = placed.insert(slot.rewardID) }
                 // Saved one by one: starting a game halfway leaves the rest for the next time.
                 UserDefaults.standard.set(placed.sorted(), forKey: Self.placedKey)
                 try? await Task.sleep(for: .seconds(interval))
@@ -137,13 +153,13 @@ private final class RewardSprites {
     /// Incomplete when the task is cancelled.
     func render(_ slots: [Slot], size: CGSize, scale: CGFloat) async -> SpriteSet {
         let existing = current.images(for: size)
-        let missing = slots.filter { existing[$0.spriteID] == nil }
+        let missing = slots.filter { existing[$0.rewardID] == nil }
         guard !missing.isEmpty else { return SpriteSet(size: size, images: existing) }
         let drawing = Task.detached(priority: .userInitiated) {
             var images: [String: UIImage] = [:]
             for slot in missing {
                 guard !Task.isCancelled else { break }
-                images[slot.spriteID] = Self.sprite(slot, scale: scale)
+                images[slot.rewardID] = Self.sprite(slot, scale: scale)
             }
             return images
         }
@@ -178,7 +194,7 @@ private final class RewardSprites {
             cg.restoreGState()
 
             // The level's metal, with light from the top left.
-            let metal = UIColor(slot.level?.rewardColor ?? .white)
+            let metal = UIColor(slot.level.rewardColor)
             cg.addPath(slot.piece.path)
             cg.setLineWidth(3)
             cg.replacePathWithStrokedPath()
