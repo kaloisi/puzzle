@@ -1,0 +1,62 @@
+name: Screens (temporary)
+on: { push: { paths: [".github/workflows/screens.yml"] } }
+permissions: { contents: read }
+jobs:
+  shots:
+    runs-on: macos-26
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix: { include: [ { d: "iPhone 1[78]", t: iphone }, { d: "iPad Pro 13-inch", t: ipad } ] }
+    steps:
+      - uses: actions/checkout@v4
+      - name: Patch
+        run: |
+          python3 - <<'P'
+          p='ios/JigsawPuzzle/Views/StartScreenView.swift';s=open(p).read()
+          a='    var body: some View {\n        ZStack {\n            BoardBackground()';assert s.count(a)==1
+          s=s.replace(a,'    var body: some View {\n        core.task { let m = ProcessInfo.processInfo.environment["SHOT"]; if m == nil { return }; try? await Task.sleep(for: .seconds(12)); if m == "board" { onStart(GameConfig(imageURL: selectedImage!, difficulty: .easy)) } else { showsAbout = true; if m == "all" { library.downloadAll() } } }\n    }\n    private var core: some View {\n        ZStack {\n            BoardBackground()')
+          open(p,'w').write(s)
+          P
+      - name: Build
+        timeout-minutes: 12
+        run: |
+          xcodebuild -version; xcrun simctl list devices available | grep -E 'iPhone|iPad|^--'
+          xcodebuild build -quiet -project ios/JigsawPuzzle.xcodeproj -scheme JigsawPuzzle -configuration Release -destination 'generic/platform=iOS Simulator' -derivedDataPath dd CODE_SIGNING_ALLOWED=NO ONLY_ACTIVE_ARCH=YES
+          cat > seed.py <<'P'
+          import json,os,sys,hashlib,subprocess
+          d=sys.argv[1]; full=sys.argv[2]=='all'; os.makedirs(d,exist_ok=True)
+          rows=json.loads(subprocess.check_output(['curl','-s','https://puzzle.white-hat-de0d.workers.dev/all']))
+          want={'Leonardo da Vinci','Gustav Klimt','Rembrandt','Johannes Vermeer','Hiroshige','Interior','Religious','Pieter Bruegel the Elder'}
+          for n,r in enumerate(rows):
+              done=full or any(c['name'] in want for c in r['categories'])
+              if not done and n%9: continue
+              h=hashlib.sha256(r['url'].encode()).hexdigest()[:16]
+              json.dump(dict(version=1,image=r['url'],difficulty='normal',rows=1,cols=1,edges=dict(horizontal=[],vertical=[]),entities=[],elapsed=700,isCompleted=done,bestTime=700 if done else None,savedAt=1766900000000),open(f'{d}/puzzle-{h}-normal.json','w'))
+          P
+          cat > lib.sh <<'L'
+          B=com.kaloisi.JigsawPuzzle
+          lim() { perl -e 'alarm shift; exec @ARGV' "$@"; }
+          U=$(xcrun simctl list devices available | grep -E "$D" | head -1 | grep -oE '[0-9A-F-]{36}')
+          put() { sips -Z $3 -s format jpeg -s formatOptions 60 $1 --out o.jpg >/dev/null; echo "IMG-BEGIN $2"; base64 -i o.jpg | fold -w 4000 | sed 's/^/IMG:/'; echo "IMG-END"; }
+          shot() { lim 90 xcrun simctl io $U screenshot s.png >/dev/null 2>&1 && put s.png $1 1300 || echo "no picture $1"; }
+          go() { lim 20 xcrun simctl terminate $U $B || true; lim 90 xcrun simctl launch $U $B; }
+          L
+      - name: boot
+        timeout-minutes: 10
+        run: |
+          D="${{ matrix.d }}"; . ./lib.sh
+          xcrun simctl boot $U; lim 500 xcrun simctl bootstatus $U; date
+      - name: shots
+        timeout-minutes: 15
+        run: |
+          D="${{ matrix.d }}"; . ./lib.sh; T=${{ matrix.t }}
+          A=dd/Build/Products/Release-iphonesimulator/JigsawPuzzle.app; ls $A/PrivacyInfo.xcprivacy && echo "CPU manifest in app"
+          lim 300 xcrun simctl install $U $A
+          P="$(lim 60 xcrun simctl get_app_container $U $B data)/Library/Application Support/Paintings"
+          n() { echo "CPU $1 $(date +%T) full $(ls "$P" | grep -c 'img$') thumbs $(ls "$P" | grep -c thumb) $(du -sm "$P" | cut -f1) MB"; }
+          go; sleep 40; n launch; shot $T-1
+          export SIMCTL_CHILD_SHOT=board; go; sleep 45; n board; shot $T-2
+          export SIMCTL_CHILD_SHOT=about; go; sleep 30; shot $T-3
+          export SIMCTL_CHILD_SHOT=all; go; sleep 60; n all1; shot $T-4; sleep 120; n all2; shot $T-5
+          find "$P" -name '*.img' -exec stat -f %z {} + | awk '{s+=$1;n++} END {print "CPU average", s/n, n}'
