@@ -17,8 +17,8 @@ final class ImageLibrary {
     /// Widths to download, out of those Wikimedia makes (others are turned down).
     private static let imageWidth = 1920
     private static let thumbnailWidth = 500
-    /// Of the paintings at `imageWidth`, measured on a sample in January 2027.
-    private static let averageImageBytes: Int64 = 1_300_000
+    /// Of the paintings at `imageWidth`, measured in January 2027.
+    private static let averageImageBytes: Int64 = 1_200_000
     /// Wikimedia asks apps to say who they are.
     private static let userAgent = "GoghToPieces/\(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0") (iOS app)"
 
@@ -60,10 +60,7 @@ final class ImageLibrary {
         defer { isRefreshing = false }
 
         do {
-            let (data, response) = try await URLSession.shared.data(from: GameConfig.imagesListURL)
-            if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
-                throw URLError(.badServerResponse)
-            }
+            let data = try await Self.fetch(GameConfig.imagesListURL)
             let rows = try JSONDecoder().decode([PaintingRow].self, from: data)
             let list = rows.map(\.url)
             labels = Dictionary(rows.map { ($0.url, $0.labels) }, uniquingKeysWith: { first, _ in first })
@@ -162,15 +159,26 @@ final class ImageLibrary {
     }
 
     /// Wikimedia turns down requests (429) when there are many at once and asks to
-    /// try again a little later.
+    /// try again a little later. A connection that fails or stalls gets one more try.
     private static func fetch(_ url: URL) async throws -> Data {
-        var request = URLRequest(url: url)
+        // The timeout is for receiving nothing at all, so slow downloads go on.
+        var request = URLRequest(url: url, timeoutInterval: 20)
         request.setValue(userAgent, forHTTPHeaderField: "User-Agent")
         var attempt = 0
         while true {
-            let (data, response) = try await URLSession.shared.data(for: request)
+            let (data, response): (Data, URLResponse)
+            do {
+                (data, response) = try await URLSession.shared.data(for: request)
+            } catch let error as URLError where error.code != .cancelled {
+                Diagnostics.log("Request to \(url.host() ?? "?") failed: \(error.code.rawValue)")
+                guard error.code != .notConnectedToInternet, attempt == 0 else { throw error }
+                attempt += 1
+                try await Task.sleep(for: .seconds(1))
+                continue
+            }
             guard let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) else { return data }
             guard [429, 503].contains(http.statusCode), attempt < 4 else { throw URLError(.badServerResponse) }
+            Diagnostics.log("\(url.host() ?? "?") is busy (\(http.statusCode)), attempt \(attempt + 1)")
             let asked = http.value(forHTTPHeaderField: "Retry-After").flatMap(Double.init) ?? 0
             try await Task.sleep(for: .seconds(min(30, max(asked, pow(2, Double(attempt))))))
             attempt += 1

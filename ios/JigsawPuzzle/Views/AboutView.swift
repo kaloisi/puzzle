@@ -73,6 +73,8 @@ struct AboutView: View {
                     }
                 }
             }
+            // The last check may have failed only for a moment.
+            .task { if ImageLibrary.shared.isOffline { await ImageLibrary.shared.refresh() } }
             .navigationTitle("About")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -99,10 +101,9 @@ struct AboutView: View {
                     Button("Stop", role: .cancel) { library.cancelDownloadAll() }
                 } else if missing > 0 {
                     LabeledContent("Downloaded", value: "\(images.count - missing) of \(images.count)")
-                    Button("Download all (about \(library.missingBytes.formatted(.byteCount(style: .file, allowedUnits: [.mb, .gb]))))") {
+                    Button("Download all (about \(max(1, library.missingBytes / 1_000_000)) MB)") {
                         library.downloadAll()
                     }
-                    .disabled(library.isOffline)
                 } else {
                     Label("All \(images.count) paintings are downloaded", systemImage: "checkmark.circle")
                 }
