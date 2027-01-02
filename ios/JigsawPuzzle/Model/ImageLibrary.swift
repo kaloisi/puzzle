@@ -159,21 +159,25 @@ final class ImageLibrary {
     }
 
     /// Wikimedia turns down requests (429) when there are many at once and asks to
-    /// try again a little later. A connection that fails or stalls gets one more try.
+    /// try again a little later. When a connection fails or
+    /// stalls, there is one more try on a new one.
     private static func fetch(_ url: URL) async throws -> Data {
         // The timeout is for receiving nothing at all, so slow downloads go on.
-        var request = URLRequest(url: url, timeoutInterval: 20)
+        var request = URLRequest(url: url, timeoutInterval: 12)
         request.setValue(userAgent, forHTTPHeaderField: "User-Agent")
+        var session = URLSession.shared
         var attempt = 0
         while true {
             let (data, response): (Data, URLResponse)
             do {
-                (data, response) = try await URLSession.shared.data(for: request)
+                (data, response) = try await session.data(for: request)
             } catch let error as URLError where error.code != .cancelled {
                 Diagnostics.log("Request to \(url.host() ?? "?") failed: \(error.code.rawValue)")
                 guard error.code != .notConnectedToInternet, attempt == 0 else { throw error }
                 attempt += 1
-                try await Task.sleep(for: .seconds(1))
+                // The shared session could use the same stalled connection again.
+                session = URLSession(configuration: .ephemeral)
+                request.timeoutInterval = 30
                 continue
             }
             guard let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) else { return data }
