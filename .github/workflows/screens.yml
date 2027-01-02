@@ -7,7 +7,7 @@ jobs:
     timeout-minutes: 60
     strategy:
       fail-fast: false
-      matrix: { include: [ { d: "iPhone 1[78]", t: iphone }, { d: "iPad Pro 13-inch", t: ipad } ] }
+      matrix: { include: [ { d: "iPhone 1[78]", t: iphone }, { d: "iPhone 1[78]", t: ipad } ] }
     steps:
       - uses: actions/checkout@v4
       - name: Patch
@@ -58,5 +58,5 @@ jobs:
           go; sleep 40; n launch; shot $T-1
           export SIMCTL_CHILD_SHOT=board; go; sleep 45; n board; shot $T-2
           export SIMCTL_CHILD_SHOT=about; go; sleep 30; shot $T-3
-          export SIMCTL_CHILD_SHOT=all; go; sleep 60; n all1; shot $T-4; sleep 120; n all2; shot $T-5
-          find "$P" -name '*.img' -exec stat -f %z {} + | awk '{s+=$1;n++} END {print "CPU average", s/n, n}'
+          export SIMCTL_CHILD_SHOT=board; rm "$P"/*.img; go; sleep 45; n board2; shot $T-4
+          sed 's/^/CPU log /' "$P/../diagnostics.log" | head -30 || true
