@@ -284,7 +284,7 @@ struct StartScreenView: View {
         return Button {
             selectedImage = url
         } label: {
-            CachedThumbnail(url: url, isCached: library.cached.contains(url))
+            CachedThumbnail(url: url, isOffline: library.isOffline)
             .frame(width: isCompact ? 160 : 200, height: isCompact ? 120 : 150)
             .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
             .overlay(alignment: .topTrailing) {
@@ -385,12 +385,14 @@ struct StartScreenView: View {
     }
 }
 
-/// A painting's thumbnail from the local image store, with a spinner while it downloads.
+/// A painting's thumbnail, with a spinner while it downloads.
 private struct CachedThumbnail: View {
     let url: URL
-    let isCached: Bool
+    /// Changes when it is worth trying again.
+    let isOffline: Bool
 
     @State private var image: UIImage?
+    @State private var failed = false
 
     var body: some View {
         ZStack {
@@ -398,12 +400,18 @@ private struct CachedThumbnail: View {
                 Image(uiImage: image).resizable().scaledToFill()
             } else {
                 Color.black.opacity(0.3)
-                if !isCached { ProgressView().tint(.white) }
+                if failed {
+                    Image(systemName: "photo").foregroundStyle(.white.opacity(0.5))
+                } else {
+                    ProgressView().tint(.white)
+                }
             }
         }
-        .task(id: isCached) {
-            guard isCached, image == nil else { return }
-            image = await ImageCache.thumbnail(for: url)
+        .task(id: isOffline) {
+            guard image == nil else { return }
+            failed = false
+            image = await ImageLibrary.shared.thumbnail(for: url)
+            failed = image == nil && !Task.isCancelled
         }
     }
 }

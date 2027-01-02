@@ -191,10 +191,16 @@ final class PuzzleGame {
     nonisolated private static func prepare(
         image: UIImage, pieceCount: Int, boardSize: CGSize, pixelScale: CGFloat, saved: SavedPuzzle?
     ) -> Prepared {
-        let layout = PuzzleGenerator.makeLayout(imageSize: image.size, pieceCount: pieceCount,
-                                                edges: saved?.edges)
+        // A saved game keeps its own grid: the one worked out from the picture's shape can
+        // differ when the picture comes in another size, which is rounded differently.
+        let layout = if let saved, saved.rows >= 2, saved.cols >= 2,
+                        saved.edges.matches(rows: saved.rows, cols: saved.cols) {
+            PuzzleGenerator.makeLayout(imageSize: image.size, rows: saved.rows, cols: saved.cols, edges: saved.edges)
+        } else {
+            PuzzleGenerator.makeLayout(imageSize: image.size, pieceCount: pieceCount)
+        }
         var restoredState: PuzzleState?
-        if let saved, saved.rows == layout.rows, saved.cols == layout.cols, saved.edges == layout.edges {
+        if let saved, saved.edges == layout.edges {
             restoredState = PuzzleState(layout: layout, boardSize: boardSize, restoring: saved.entities,
                                         savedBoard: saved.board.map { CGSize(width: $0.width, height: $0.height) })
         }

@@ -62,6 +62,9 @@ The key must have the **Admin** role, which Apple requires for cloud signing.
   choices and the difficulty are remembered on the device. The painter and type menus
   list only choices that have more than one painting with the other filters applied. The
   categories come from the same list and are stored for offline use.
+- A painting is downloaded when it is first played and then kept for offline play. The
+  About screen can download all of them, after showing the size. Until then the carousel
+  uses small thumbnails.
 - Classic tab/blank jigsaw pieces scattered and randomly rotated in 15° steps.
 - Pieces snap together (within 20 pt and 15°) into groups, with chain reactions.
 - Timer with pause/resume. The timer also pauses when the app goes to the background.
