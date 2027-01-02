@@ -7,7 +7,7 @@ jobs:
     timeout-minutes: 60
     strategy:
       fail-fast: false
-      matrix: { include: [ { d: "iPhone 1[78]", t: iphone }, { d: "iPad Pro 13-inch", t: ipad } ] }
+      matrix: { include: [ { d: "iPad Pro 13-inch", t: ipad } ] }
     steps:
       - uses: actions/checkout@v4
       - name: Patch
